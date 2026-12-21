@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { DB_PATH } from '@/lib/db';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DB_PATH, openMaintenanceDb } from '@/lib/db';
 import { ARCHIVE_DB_PATH } from '@/lib/db/archive';
 
 // Tests the invariant that ./test-db-path.ts exists to establish: this process
@@ -25,5 +25,17 @@ describe('the test database path', () => {
         // runner stops setting it, the guard disappears without a sound — so
         // assert the trigger itself, not just the path it protects.
         expect(process.env.VITEST).toBeTruthy();
+    });
+
+    describe('when the open path is not the minted one', () => {
+        afterEach(() => { vi.unstubAllEnvs(); });
+
+        it('refuses the maintenance connection, which VACUUMs whatever it opens', () => {
+            // Moving the sentinel gives the mismatch a broken setup order would, without
+            // pointing DB_PATH at anything real.
+            vi.stubEnv('DFF_TEST_DB_SENTINEL', '/somewhere/else/test.db');
+
+            expect(() => openMaintenanceDb()).toThrow(/Refusing to open the Tracker database/);
+        });
     });
 });

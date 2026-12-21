@@ -181,9 +181,9 @@ relative imports only — Playwright's loader does not apply tsconfig `paths` to
   there is one thing to break rather than two. The same is true of the browser suite's pair, in
   `e2e/support/fixture-db.ts`. A connection added later without a sentinel of its
   own is the failure this amendment does not prevent; adding one is three lines.
-- `openMaintenanceDb()` is deliberately *not* guarded: nothing in the suite reaches
-  it today. Its callers (`src/lib/bungie/maintenance.ts`) `VACUUM` through it, so a
-  test that exercises them should add the check.
+- `openMaintenanceDb()` is guarded the same way as `getDb()`. It was left unguarded while
+  nothing in the suite reached it; since 2026-12-21 the Downtime Cleanup's tests `VACUUM`
+  through it.
 - The schema under test is the production schema by construction: `getDb()` runs
   `initializeSchema()`, including the `ended_at` migration guard and the Phase 3
   indexes. There is no second schema definition that can drift.

@@ -22,6 +22,7 @@ interface MaintenanceStateShape {
 
 interface HarnessSummary {
     mode: 'fast' | 'prod-timings';
+    maintenanceHttpStatus: string;
     runDir: string;
     dbPath: string;
     logFiles: Record<Source, string>;
@@ -34,6 +35,8 @@ interface HarnessSummary {
 
 const prodTimings = process.argv.includes('--prod-timings');
 const mode: HarnessSummary['mode'] = prodTimings ? 'prod-timings' : 'fast';
+// Bungie sends maintenance on 503; --http-200 checks that detection doesn't depend on that.
+const maintenanceHttpStatus = process.argv.includes('--http-200') ? '200' : '503';
 const repoRoot = process.cwd();
 const sourceDbPath = path.join(repoRoot, 'data', 'raid-tracker.db');
 const runDir = path.join(repoRoot, 'tmp', `maintenance-cycle-${new Date().toISOString().replace(/[:.]/g, '-')}`);
@@ -139,6 +142,16 @@ function scannerRecoveredAfterCleanup(timestamp: number | null): boolean {
     return (resumedFromPause || reopenedDb) && emittedProgress;
 }
 
+// A crawl cycle completed after the cleanup is proof enough. The resume line only appears when the
+// crawl loop meets the pause at the top of a cycle; one that met maintenance mid-cycle waits it out
+// there and prints nothing.
+function crawlerRecoveredAfterCleanup(timestamp: number | null): boolean {
+    const completedCycle = assertLineAfter('crawler', timestamp, /Crawl cycle complete:/);
+    const resumedFromPause = assertLineAfter('crawler', timestamp, /Resuming crawl loop after Bungie maintenance pause/);
+    const polledSessions = assertLineAfter('crawler', timestamp, /Polling active sessions/);
+    return completedCycle || (resumedFromPause && polledSessions);
+}
+
 function buildWorkerEnv(port: number, baseInstanceId: bigint): NodeJS.ProcessEnv {
     const baseEnv: NodeJS.ProcessEnv = {
         ...process.env,
@@ -146,6 +159,8 @@ function buildWorkerEnv(port: number, baseInstanceId: bigint): NodeJS.ProcessEnv
         BUNGIE_DISCOVERY_API_KEY: 'mock-key',
         BUNGIE_SCANNER_API_KEY: 'mock-key',
         BUNGIE_BASE_URL: `http://127.0.0.1:${port}/Platform`,
+        // PGCRs have a base URL of their own; unset, they go to the real stats.bungie.net.
+        BUNGIE_PGCR_BASE_URL: `http://127.0.0.1:${port}/Platform`,
         RAID_TRACKER_DB_PATH: runDbPath,
         RAID_TRACKER_DATA_DIR: runDir,
         SCANNER_REQUESTS_PER_SECOND: '1',
@@ -164,6 +179,7 @@ function buildWorkerEnv(port: number, baseInstanceId: bigint): NodeJS.ProcessEnv
         ACTIVE_SESSION_STALE_CONCURRENCY: '1',
         ACTIVE_SESSION_STALE_REVERIFY_LIMIT: '1',
         MOCK_BUNGIE_PORT: String(port),
+        MOCK_BUNGIE_DISABLED_STATUS: maintenanceHttpStatus,
         MOCK_BUNGIE_BASE_INSTANCE_ID: baseInstanceId.toString(),
         // Off by default; the cycle this harness checks includes the Downtime Cleanup.
         BUNGIE_MAINTENANCE_CLEANUP_ENABLED: 'true',
@@ -253,9 +269,12 @@ function validateAssertions(): HarnessSummary['assertions'] {
 
     const assertions = {
         scannerDetectedSystemDisabled: assertLineAfter('scanner', null, /API maintenance detected by scanner/),
+        // The scanner usually meets maintenance first and the crawler reads the pause it recorded,
+        // so waiting for that pause counts as well as detecting it.
         crawlerDetectedSystemDisabled: (
             assertLineAfter('crawler', null, /API maintenance detected by crawler/) ||
-            assertLineAfter('crawler', null, /API maintenance detected by active session poll/)
+            assertLineAfter('crawler', null, /API maintenance detected by active session poll/) ||
+            assertLineAfter('crawler', null, /waiting for .* of Bungie maintenance pause/)
         ),
         observedPending: observedStatuses.has('pending'),
         observedSnapshotting: observedStatuses.has('snapshotting') || Boolean(finalState?.snapshotGeneratedAt),
@@ -268,13 +287,7 @@ function validateAssertions(): HarnessSummary['assertions'] {
         lastVacuumCompletedAtRecorded: Boolean(finalState?.lastVacuumCompletedAt),
         dbQuiesceCleared: finalState?.dbQuiesceActive === false,
         scannerResumedAfterCleanup: scannerRecoveredAfterCleanup(cleanupFinishedAt),
-        crawlerResumedAfterCleanup: (
-            assertLineAfter('crawler', cleanupFinishedAt, /Resuming crawl loop after Bungie maintenance pause/) &&
-            (
-                assertLineAfter('crawler', cleanupFinishedAt, /Crawl cycle complete:/) ||
-                assertLineAfter('crawler', cleanupFinishedAt, /Polling active sessions/)
-            )
-        ),
+        crawlerResumedAfterCleanup: crawlerRecoveredAfterCleanup(cleanupFinishedAt),
     };
 
     return assertions;
@@ -283,6 +296,7 @@ function validateAssertions(): HarnessSummary['assertions'] {
 function writeSummary(assertions: HarnessSummary['assertions']): HarnessSummary {
     const summary: HarnessSummary = {
         mode,
+        maintenanceHttpStatus,
         runDir,
         dbPath: runDbPath,
         logFiles,
@@ -342,15 +356,13 @@ async function waitForSuccess(timeoutMs: number): Promise<void> {
     while (Date.now() < deadline) {
         const state = readMaintenanceState();
         const scannerResumed = scannerRecoveredAfterCleanup(cleanupFinishedAt);
-        const crawlerResumed = assertLineAfter('crawler', cleanupFinishedAt, /Resuming crawl loop after Bungie maintenance pause/);
-        const crawlerWork = assertLineAfter('crawler', cleanupFinishedAt, /Crawl cycle complete:|Polling active sessions/);
+        const crawlerResumed = crawlerRecoveredAfterCleanup(cleanupFinishedAt);
 
         if (
             state?.cleanupStatus === 'succeeded' &&
             state.dbQuiesceActive === false &&
             scannerResumed &&
-            crawlerResumed &&
-            crawlerWork
+            crawlerResumed
         ) {
             return;
         }
@@ -377,6 +389,7 @@ async function main() {
         path.join(runDir, 'run-config.json'),
         JSON.stringify({
             mode,
+            maintenanceHttpStatus,
             port,
             baseInstanceId: baseInstanceId.toString(),
             timings: {

@@ -1,4 +1,4 @@
-import { BungieAPIError } from './client';
+import { BungieAPIError, isSystemDisabledStatus } from './client';
 import { closeDb, openMaintenanceDb } from '../db';
 import {
     MaintenanceCleanupStatus,
@@ -8,10 +8,9 @@ import {
     updateMaintenanceState,
 } from '../maintenance/state';
 import { generateMaintenanceSnapshots } from '../maintenance/snapshots';
-import { getMaintenanceGraceMs, getPauseRemainingMs, getRequestsHeldMs } from '../maintenance/pause';
+import { getNewPauseEnd, getPauseRemainingMs, getRequestsHeldMs } from '../maintenance/pause';
 
-const DEFAULT_MAINTENANCE_PAUSE_MS = 300000;
-// Shorter than the pause, so one maintenance answer is enough for the cleanup to become eligible.
+// Shorter than the pause's fixed period, so one maintenance answer is enough for the cleanup to become eligible.
 const CLEANUP_DELAY_MS = 60000;
 const CLEANUP_COOLDOWN_MS = 48 * 60 * 60 * 1000;
 const QUIESCE_GRACE_MS = 3000;
@@ -32,13 +31,6 @@ export interface BungieMaintenanceStatus {
     cleanupFinishedAt: number | null;
     snapshotGeneratedAt: number | null;
     lastVacuumCompletedAt: number | null;
-}
-
-function getMaintenancePauseMs(): number {
-    const configured = Number.parseInt(process.env.BUNGIE_SYSTEM_DISABLED_PAUSE_MS || '', 10);
-    return Number.isFinite(configured) && configured > 0
-        ? configured
-        : DEFAULT_MAINTENANCE_PAUSE_MS;
 }
 
 function getCleanupDelayMs(): number {
@@ -274,7 +266,7 @@ export async function maybeRunDowntimeCleanup(source: string, shouldStop?: () =>
 }
 
 export function isBungieSystemDisabledError(error: unknown): boolean {
-    return error instanceof BungieAPIError && error.errorStatus === 'SystemDisabled';
+    return error instanceof BungieAPIError && isSystemDisabledStatus(error.errorStatus);
 }
 
 export function getBungieMaintenanceStatus(): BungieMaintenanceStatus {
@@ -298,7 +290,7 @@ export function getBungieMaintenanceStatus(): BungieMaintenanceStatus {
 
 export function recordBungieMaintenancePause(source: string): BungieMaintenanceStatus {
     const now = Date.now();
-    const proposedUntil = now + getMaintenancePauseMs() + getMaintenanceGraceMs();
+    const proposedUntil = getNewPauseEnd(now);
 
     const next = updateMaintenanceState((current) => {
         // An answer in the grace renews this pause: same event, so no second cleanup.

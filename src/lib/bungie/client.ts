@@ -40,6 +40,11 @@ export class BungieAPIError extends Error {
     }
 }
 
+/** Bungie's whole API is down for maintenance, rather than failing one request. */
+export function isSystemDisabledStatus(errorStatus: string | undefined): boolean {
+    return errorStatus === 'SystemDisabled';
+}
+
 /** Only the code is certain: it is what tells a Bungie error from any other JSON. */
 type BungieErrorBody = Partial<BungieResponse<unknown>> & Pick<BungieResponse<unknown>, 'ErrorCode'>;
 
@@ -59,7 +64,7 @@ function parseBungieError(text: string): BungieErrorBody | null {
  * which records the pause (bungie/maintenance.ts).
  */
 function noteAnswer(body: Partial<BungieResponse<unknown>> | null): void {
-    if (typeof body?.ErrorCode === 'number' && body.ErrorStatus !== 'SystemDisabled') {
+    if (typeof body?.ErrorCode === 'number' && !isSystemDisabledStatus(body.ErrorStatus)) {
         endGraceOnProperAnswer();
     }
 }

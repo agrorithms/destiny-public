@@ -11,17 +11,30 @@ import { readMaintenanceState, writeMaintenanceState, type MaintenanceState } fr
  * Imports nothing of the Bungie client's, which needs this file.
  */
 
+const DEFAULT_FIXED_PERIOD_MS = 300000;
 // Longer than a request can take to time out, so the first real answer lands inside it.
 const DEFAULT_GRACE_MS = 120000;
 const STATE_CACHE_MS = 1000;
 
 let cached: { state: MaintenanceState; readAt: number } | null = null;
 
-export function getMaintenanceGraceMs(): number {
-    const configured = Number.parseInt(process.env.BUNGIE_MAINTENANCE_GRACE_MS ?? String(DEFAULT_GRACE_MS), 10);
+function getFixedPeriodMs(): number {
+    const configured = Number.parseInt(process.env.BUNGIE_SYSTEM_DISABLED_PAUSE_MS || '', 10);
+    return Number.isFinite(configured) && configured > 0
+        ? configured
+        : DEFAULT_FIXED_PERIOD_MS;
+}
+
+function getGraceMs(): number {
+    const configured = Number.parseInt(process.env.BUNGIE_MAINTENANCE_GRACE_MS || '', 10);
     return Number.isFinite(configured) && configured >= 0
         ? configured
         : DEFAULT_GRACE_MS;
+}
+
+/** When a pause that starts or is renewed at `now` ends, grace included. */
+export function getNewPauseEnd(now: number): number {
+    return now + getFixedPeriodMs() + getGraceMs();
 }
 
 /** What is left of the pause, grace included. Above zero, maintenance is active. */
@@ -31,7 +44,7 @@ export function getPauseRemainingMs(state: MaintenanceState): number {
 
 /** What is left of the fixed period. For the workers' wait and the Downtime Cleanup; everyone else asks for the pause. */
 export function getRequestsHeldMs(state: MaintenanceState): number {
-    return Math.max(0, getPauseRemainingMs(state) - getMaintenanceGraceMs());
+    return Math.max(0, getPauseRemainingMs(state) - getGraceMs());
 }
 
 function isInGrace(state: MaintenanceState): boolean {
@@ -66,7 +79,6 @@ export function endGraceOnProperAnswer(): void {
         if (!isInGrace(state)) return;
 
         writeMaintenanceState({ ...state, bungieMaintenanceUntil: Date.now() });
-        cached = null;
         console.log('[BUNGIE] Bungie is answering again. Maintenance pause over.');
     } catch (error) {
         console.error('[BUNGIE] Could not record the end of the maintenance pause:', error);

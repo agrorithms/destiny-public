@@ -50,9 +50,13 @@ So we decided:
 
 ## Consequences
 
-- **Bungie maintenance looks like a stopped scanner**: no raids end, so Scanner Lag grows. Maintenance
-  detection has never fired in prod, so for now the History Crawl goes to full rate during
-  maintenance. That is no worse than before this decision, when it always ran at full rate. The
-  exemption waits on a separate fix to detection.
+- **Scanner Lag is counted from the end of the last Maintenance Pause when that is later** (amended
+  2026-12-22, #9042; this said the exemption waited on a fix to maintenance detection, which has
+  landed). No raids end during Bungie maintenance, so the plain age grows exactly as if the scanner
+  had stopped. Read that way, the switch would turn full-rate crawling on against an API that is
+  down, and again just after it returned, before the scanner had a raid to store. The lag is zero
+  while a pause or its grace is in force. A scanner that hangs during maintenance still shows, one
+  threshold after the pause ends. `/api/status` and the switch read the same number and threshold
+  from `src/lib/scanner-lag.ts`.
 - `players.priority` (never written by any commit, always 0) and `idx_players_priority` lose their
   last reader and can be dropped.

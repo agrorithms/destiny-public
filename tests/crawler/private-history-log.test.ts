@@ -15,8 +15,12 @@ const PLAYER_ID = '4611686018488995002';
 const CHARACTER_ID = '2305843009300000001';
 const SENTENCE = 'The user has chosen for this data to be private. No peeking!';
 
-function stubPrivateHistory(status: number, message: string): void {
-    const body = bungieEnvelope(null, { ErrorCode: 1665, ErrorStatus: 'DestinyPrivacyRestriction', Message: message });
+/** A field overridden with undefined is left out of the body. */
+function stubPrivateHistory(status: number, overrides: { ErrorStatus?: string; Message?: string }): void {
+    const body = {
+        ...bungieEnvelope(null, { ErrorCode: 1665, ErrorStatus: 'DestinyPrivacyRestriction' }),
+        ...overrides,
+    };
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status }));
 }
 
@@ -54,7 +58,7 @@ describe('a private activity history', () => {
         'is logged by $reader as Bungie\'s sentence alone when it arrives on HTTP $status',
         async ({ read, status }) => {
             // Not the wording of either fallback, so the line can only have come from Bungie.
-            stubPrivateHistory(status, 'No peeking at this one.');
+            stubPrivateHistory(status, { Message: 'No peeking at this one.' });
             const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
             await read();
@@ -63,12 +67,30 @@ describe('a private activity history', () => {
         }
     );
 
-    it.each(readers)('is logged by $reader with our own wording when Bungie sends no sentence', async ({ read, fallback }) => {
-        stubPrivateHistory(200, '');
+    it.each(readers.flatMap((r) => [500, 200].flatMap((status) => ['', undefined].map((message) => ({ ...r, status, message })))))(
+        'is logged by $reader with our own wording when Bungie\'s sentence is $message on HTTP $status',
+        async ({ read, fallback, status, message }) => {
+            stubPrivateHistory(status, { Message: message });
+            const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+            await read();
+
+            expect(privacyLines(log)).toEqual([`🔒 ${PLAYER_ID} : Bungie API Error - ${fallback}`]);
+        }
+    );
+
+    // Without ErrorStatus, the only sign of privacy is the code in the body.
+    it.each(readers)('is logged by $reader the same way when the body has no ErrorStatus', async ({ read, fallback }) => {
         const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
+        stubPrivateHistory(500, { ErrorStatus: undefined, Message: 'No peeking at this one.' });
+        await read();
+        stubPrivateHistory(500, { ErrorStatus: undefined, Message: '' });
         await read();
 
-        expect(privacyLines(log)).toEqual([`🔒 ${PLAYER_ID} : Bungie API Error - ${fallback}`]);
+        expect(privacyLines(log)).toEqual([
+            `🔒 ${PLAYER_ID} : Bungie API Error - No peeking at this one.`,
+            `🔒 ${PLAYER_ID} : Bungie API Error - ${fallback}`,
+        ]);
     });
 });

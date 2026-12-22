@@ -162,8 +162,7 @@ export function closeDb(): void {
 }
 
 export function openMaintenanceDb(): Database.Database {
-    // Same guard as getDb(): callers VACUUM through this connection, and
-    // tests/crawler/downtime-cleanup.test.ts reaches it. Inert outside a test runner.
+    // Same guard as getDb(): the Downtime Cleanup VACUUMs through this connection.
     assertDbPathAllowed(DB_PATH, 'DFF_TEST_DB_SENTINEL', 'Tracker');
 
     fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });

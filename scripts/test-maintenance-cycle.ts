@@ -385,7 +385,6 @@ async function main() {
                 recoveryMs: env.MOCK_BUNGIE_RECOVERY_MS,
                 maintenancePauseMs: env.BUNGIE_SYSTEM_DISABLED_PAUSE_MS || 'production-default',
                 cleanupDelayMs: env.BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS || 'production-default',
-                cleanupEnabled: env.BUNGIE_MAINTENANCE_CLEANUP_ENABLED,
                 quiesceGraceMs: env.BUNGIE_MAINTENANCE_QUIESCE_GRACE_MS || 'production-default',
             },
         }, null, 2)

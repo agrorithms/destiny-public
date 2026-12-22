@@ -7,13 +7,15 @@ const port = parseInt(process.env.MOCK_BUNGIE_PORT || '43111', 10);
 const healthyMs = parseInt(process.env.MOCK_BUNGIE_HEALTHY_MS || '4000', 10);
 const disabledMs = parseInt(process.env.MOCK_BUNGIE_DISABLED_MS || '9000', 10);
 const recoveryMs = parseInt(process.env.MOCK_BUNGIE_RECOVERY_MS || '12000', 10);
+// Bungie sends maintenance on HTTP 503. 200 is the harness's second mode: detection must not depend on it.
+const disabledStatus = parseInt(process.env.MOCK_BUNGIE_DISABLED_STATUS || '503', 10);
 const baseInstanceId = BigInt(process.env.MOCK_BUNGIE_BASE_INSTANCE_ID || '16795700000');
 const specialCrawlerInstanceId = (baseInstanceId + BigInt(500000)).toString();
 const raidHash = 3881495763; // Vault of Glass
 const startTime = Date.now();
 
 log(
-    `Configured phases: healthy=${healthyMs}ms disabled=${disabledMs}ms recovery=${recoveryMs}ms`
+    `Configured phases: healthy=${healthyMs}ms disabled=${disabledMs}ms recovery=${recoveryMs}ms; maintenance on HTTP ${disabledStatus}`
 );
 
 function getPhase(now: number = Date.now()): Phase {
@@ -38,9 +40,9 @@ function bungieSuccess(response: unknown) {
     };
 }
 
+// The body prod received on 2026-11-19: no Response field.
 function systemDisabled() {
     return {
-        Response: {},
         ErrorCode: 5,
         ThrottleSeconds: 0,
         ErrorStatus: 'SystemDisabled',
@@ -234,7 +236,7 @@ const server = http.createServer((req, res) => {
     }
 
     if (phase === 'disabled') {
-        send(200, systemDisabled());
+        send(disabledStatus, systemDisabled());
         return;
     }
 

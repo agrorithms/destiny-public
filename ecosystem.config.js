@@ -6,6 +6,8 @@ module.exports = {
             interpreter: 'node',
             cwd: '/home/ubuntu/destiny-farm-finder',
             watch: false,
+            // Timestamps on every log line, so a maintenance window can be dated from the logs.
+            time: true,
             env: { NODE_ENV: 'production' }
         },
         {
@@ -14,6 +16,7 @@ module.exports = {
             interpreter: 'node',
             cwd: '/home/ubuntu/destiny-farm-finder',
             watch: false,
+            time: true,
             env: { NODE_ENV: 'production' }
         },
         {

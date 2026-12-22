@@ -52,6 +52,8 @@ expect test.describe() to be called here` — rather than like a misplaced file.
 `scripts/test-maintenance-cycle.ts` predates this framework and is correct for what it does. It is
 not being ported or absorbed into Vitest. It was only renamed, from `test-maintenance-cycle` to
 `e2e:maintenance`, so that `npm test` unambiguously means "fast, hermetic, no network".
+Its mock Bungie server sends maintenance on HTTP 503, as Bungie does. After `--`, `--http-200` sends
+it on 200 instead, and `--prod-timings` runs the production pause.
 
 ## Bite proofs: the rules
 
@@ -141,8 +143,8 @@ never share one.
 
 ```
 tests/
-├── crawler/             the active-session poll and loop, and the Downtime Cleanup, against the test db
-│                        with fetch stubbed
+├── crawler/             the active-session poll and loop, the crawl loop, and the Downtime Cleanup, against
+│                        the test db with fetch stubbed
 ├── db/                  tests that need a database
 ├── fixtures/            captured Bungie PGCR JSON, the Archive seed, + README
 ├── helpers/             builders, seeding, db access — SHARED with e2e/

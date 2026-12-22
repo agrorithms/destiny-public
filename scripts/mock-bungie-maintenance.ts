@@ -1,5 +1,6 @@
 import http from 'http';
 import { URL } from 'url';
+import systemDisabled from '../tests/fixtures/bungie-system-disabled.json';
 
 type Phase = 'healthy' | 'disabled' | 'recovered';
 
@@ -36,17 +37,6 @@ function bungieSuccess(response: unknown) {
         ThrottleSeconds: 0,
         ErrorStatus: 'Success',
         Message: 'Ok',
-        MessageData: {},
-    };
-}
-
-// The body prod received on 2026-11-19: no Response field.
-function systemDisabled() {
-    return {
-        ErrorCode: 5,
-        ThrottleSeconds: 0,
-        ErrorStatus: 'SystemDisabled',
-        Message: 'This system is temporarily disabled for maintenance.',
         MessageData: {},
     };
 }
@@ -236,7 +226,7 @@ const server = http.createServer((req, res) => {
     }
 
     if (phase === 'disabled') {
-        send(disabledStatus, systemDisabled());
+        send(disabledStatus, systemDisabled);
         return;
     }
 

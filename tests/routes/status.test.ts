@@ -8,8 +8,8 @@ import { nowSec, seedRun } from '../helpers/seed';
 /**
  * GET /api/status's health verdict: the crawl heartbeat, the session heartbeat, and (ADR 0011)
  * Scanner Lag. Each per-signal test sets one signal stale or fresh and leaves the others healthy, so
- * the verdict can only have come from the signal under test. The Bungie maintenance cases are the
- * exception: an outage makes every signal stale at once. Real SQLite, no mocks.
+ * the verdict can only have come from the signal under test. The cases that set every signal stale
+ * during a pause or its grace are the exception, because an outage does that. Real SQLite, no mocks.
  */
 
 function setState(key: string, ageSec: number): void {

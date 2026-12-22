@@ -900,9 +900,16 @@ Ctrl+C: each is the kill described above. A dropped SSH connection is one too, s
    longer again if the file holds many free pages.
 
    If it prints `Cleanup failed: ...` instead, the script has already reopened the database and
-   released its lease, so the recovery steps below don't apply. Confirm it with the commands here:
-   the first should print `false`, the second `No such file or directory`. Then restart the workers
-   (step 6) and investigate the error before trying again.
+   released its lease, so the recovery steps below don't apply. What to do next depends on the error.
+
+   **If the error says `quick_check failed` or `malformed`, the database is damaged.** Leave the
+   workers stopped and restore a backup that passes the check in recovery step 5 below. Check step 3's
+   backup too before using it: it was copied from this file and may carry the same damage. Go on to
+   step 6 only after the restore.
+
+   **For any other error,** confirm the reset with the commands here: the first should print `false`,
+   the second `No such file or directory`. Then restart the workers (step 6) and investigate the error
+   before trying again.
 
    ```bash
    node -p "JSON.parse(require('fs').readFileSync('data/maintenance-state.json')).dbQuiesceActive"
@@ -946,10 +953,12 @@ files next to the database, `data/maintenance-state.json` and `data/maintenance-
 
 4. **Delete the lease**, or no later cleanup can start: `rm data/maintenance-cleanup.lease`
 5. **Check the database.** SQLite rolls back an interrupted `VACUUM`, so this should print `ok`. If it
-   doesn't, restore the latest backup ("Backups" at the top of this file).
+   doesn't, leave the workers stopped and restore the latest backup that does ("Backups" at the top of
+   this file). Stop `web` too for the swap, and start it again afterwards. To check a backup, put its
+   path in the same command.
 
    ```bash
-   node -e "const D=require('better-sqlite3');console.log(new D('data/raid-tracker.db').pragma('quick_check',{simple:true}))"
+   node -e "const D=require('better-sqlite3');console.log(new D('data/raid-tracker.db',{fileMustExist:true}).pragma('quick_check',{simple:true}))"
    ```
 
 6. **Start the workers again,** including any that PM2 marked `errored`:

@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type { DestinyProfileResponse } from '@/lib/bungie/types';
+import { maintenanceResponse } from '../helpers/bungie-maintenance';
 import { bungieEnvelope } from '../helpers/bungie-profile-builder';
 
 /**
@@ -7,7 +8,8 @@ import { bungieEnvelope } from '../helpers/bungie-profile-builder';
  *  - a profile: ErrorCode 1 with that Response;
  *  - `rejected`: ErrorCode 1601 DestinyAccountNotFound, what Bungie sends for an id it doesn't know;
  *  - `timeout`: the fetch rejects, as AbortSignal.timeout does — no signal at all;
- *  - `maintenance`: ErrorCode 5 SystemDisabled, Bungie's whole API down for maintenance.
+ *  - `maintenance`: ErrorCode 5 SystemDisabled, Bungie's whole API down for maintenance, on the
+ *    HTTP status `maintenanceStatus` gives: 503 by default, as Bungie sends it.
  */
 export type BungieAnswer = DestinyProfileResponse | 'rejected' | 'timeout' | 'maintenance';
 
@@ -24,7 +26,10 @@ const PROFILE_URL = /\/Destiny2\/(-?\d+)\/Profile\/(\d+)\/\?components=([\d,]+)$
  * and records every call: the calls are the crawler's Bungie budget, which several criteria
  * are about. An id with no answer fails the test loudly rather than reading as "offline".
  */
-export function stubBungieProfiles(answers: Record<string, BungieAnswer>): ProfileCall[] {
+export function stubBungieProfiles(
+    answers: Record<string, BungieAnswer>,
+    { maintenanceStatus = 503 }: { maintenanceStatus?: number } = {}
+): ProfileCall[] {
     const calls: ProfileCall[] = [];
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -36,11 +41,10 @@ export function stubBungieProfiles(answers: Record<string, BungieAnswer>): Profi
         const answer = answers[membershipId];
         if (answer === undefined) throw new Error(`No stubbed Bungie answer for ${membershipId}`);
         if (answer === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+        if (answer === 'maintenance') return maintenanceResponse(maintenanceStatus);
         const body = answer === 'rejected'
             ? bungieEnvelope(null, { ErrorCode: 1601, ErrorStatus: 'DestinyAccountNotFound', Message: 'Not found' })
-            : answer === 'maintenance'
-                ? bungieEnvelope(null, { ErrorCode: 5, ErrorStatus: 'SystemDisabled', Message: 'Down for maintenance' })
-                : bungieEnvelope(answer);
+            : bungieEnvelope(answer);
         return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
     });
     return calls;

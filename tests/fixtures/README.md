@@ -53,6 +53,12 @@ would run to some seventy thousand lines, and a committed fixture nobody can rea
 that changes without being reviewed. `tests/helpers/archive-seed.ts` builds a real SQLite file from
 it; see ADR 0003's 2026-09-04 amendment and `../README.md`.
 
+## Not a PGCR: `bungie-system-disabled.json`
+
+The body Bungie sent for every request during its maintenance of 2026-11-19, copied from prod's
+logs. It came on HTTP 503. `../helpers/bungie-maintenance.ts` serves it on whichever status a test
+asks for. `npm run capture-fixtures` doesn't rewrite it: it can only be captured during maintenance.
+
 ## The fixtures
 
 | File | Instance | What makes it interesting |

@@ -134,8 +134,9 @@ export class BungieClient {
                 this.pauseKey('throttled1672', pauseSec, `⚠️ Game server throttle (1672) — pausing key for ${pauseSec}s`);
             }
 
-            // Callers match on this text: the scanner retries on "503" in it, and the privacy
-            // checks fall back to finding "ErrorCode":1665 in it.
+            // Callers read this text: the scanner retries on "503" in it, and the crawler logs
+            // Bungie's own sentence out of the body for a private player. The crawler's search
+            // for "ErrorCode":1665 in it only decides anything when the body has no ErrorStatus.
             const message = `Bungie API error ${response.status}: ${text}`;
             if (bungieError) {
                 throw new BungieAPIError(

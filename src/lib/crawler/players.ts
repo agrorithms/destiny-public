@@ -186,7 +186,7 @@ export async function getRecentRaidActivities(
                 error.errorCode === 217 ||
                 error.errorCode === 1601
             ) {
-                const bungieMessage = error.message || 'The user has chosen for this data to be private. No peeking!';
+                const bungieMessage = extractBungieMessage(errorMessage) || error.message || 'The user has chosen for this data to be private. No peeking!';
                 console.log(`🔒 ${membershipId} : Bungie API Error - ${bungieMessage}`);
                 return { activities: [], isPrivacyRestricted: true };
             }
@@ -260,7 +260,7 @@ async function getRaidActivitiesUntilKnown(
                     return { instanceIds, isPrivacyRestricted: false, isNotFound: true, hadError: false, stopReason: 'not_found' };
                 }
                 if (error.errorStatus === 'DestinyPrivacyRestriction') {
-                    const msg = error.message || 'Private activity history.';
+                    const msg = extractBungieMessage(errorMessage) || error.message || 'Private activity history.';
                     console.log(`🔒 ${membershipId} : Bungie API Error - ${msg}`);
                     return { instanceIds, isPrivacyRestricted: true, isNotFound: false, hadError: false, stopReason: 'privacy' };
                 }

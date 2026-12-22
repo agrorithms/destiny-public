@@ -854,8 +854,9 @@ seconds, so that it fits inside a single pause once the switch is on.
 ### Runbook: the first `VACUUM`, by hand
 
 Run everything from the app's directory on the box. The site stays up but serves saved snapshots or a
-maintenance message while the database is closed. Don't deploy, reboot or press Ctrl+C between steps
-5 and 6: that is the kill described above.
+maintenance message while the database is closed. Between steps 5 and 6, don't deploy, reboot or press
+Ctrl+C: each is the kill described above. A dropped SSH connection is one too, so run step 5 inside
+`tmux` or `screen`, where the script outlives the connection.
 
 1. **Confirm #9044 is deployed.** The script ends with `ANALYZE`, and without #9044 that makes the
    30-day leaderboard about 70% slower. The build the web app serves must contain the pinned join, and
@@ -869,7 +870,15 @@ maintenance message while the database is closed. Don't deploy, reboot or press 
 
    If either check fails, stop here.
 2. **Stop the workers**, and any `npm run discover` that is running: `pm2 stop crawler scanner`
-3. **Take a backup** and note how long it takes: `time npx tsx scripts/backup-db.ts`
+3. **Take a backup** and note how long it takes. The script names the file after today's date in UTC
+   and fails if that file already has data in it, so move an earlier backup from today aside first:
+
+   ```bash
+   f=data/raid-tracker.backup-$(date -u +%F).db
+   [ -e "$f" ] && mv -n "$f" "${f%.db}-earlier.db"
+   time npx tsx scripts/backup-db.ts      # must print "Backup written:"
+   ```
+
 4. **Record the size and the free pages**, and check the disk. `VACUUM` can need up to twice the
    database's size in free space, on top of the backup.
 
@@ -878,8 +887,9 @@ maintenance message while the database is closed. Don't deploy, reboot or press 
    node -e "const D=require('better-sqlite3');const d=new D('data/raid-tracker.db',{readonly:true});for(const p of ['page_count','freelist_count','page_size'])console.log(p,d.pragma(p,{simple:true}))"
    ```
 
-5. **Run the maintenance script and time it.** `--force` is needed whenever Bungie is not in
-   maintenance. The script refuses to run within 48 hours of the last completed cleanup.
+5. **Run the maintenance script and time it,** inside `tmux` or `screen`. `--force` is needed
+   whenever Bungie is not in maintenance. The script refuses to run within 48 hours of the last
+   completed cleanup.
 
    ```bash
    time npm run db-maintenance -- --force
@@ -888,6 +898,18 @@ maintenance message while the database is closed. Don't deploy, reboot or press 
    It must end with `DB cleanup completed successfully.` On an x86 dev machine the whole cleanup took
    between 18 and 90 seconds on a 2 GB file with few free pages. Expect longer on the ARM box, and
    longer again if the file holds many free pages.
+
+   If it prints `Cleanup failed: ...` instead, the script has already reopened the database and
+   released its lease, so the recovery steps below don't apply. Confirm it with the commands here:
+   the first should print `false`, the second `No such file or directory`. Then restart the workers
+   (step 6) and investigate the error before trying again.
+
+   ```bash
+   node -p "JSON.parse(require('fs').readFileSync('data/maintenance-state.json')).dbQuiesceActive"
+   ls data/maintenance-cleanup.lease
+   ```
+
+   If either check says otherwise, the gate wasn't fully reset: use the recovery steps.
 6. **Restart the workers:** `pm2 start crawler scanner`. The script restarts only workers that it
    stopped itself, so after step 2 it leaves them stopped.
 7. **Check.** Repeat step 4's commands: `freelist_count` should be near 0. `pm2 ls` shows both workers

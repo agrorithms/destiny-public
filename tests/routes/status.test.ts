@@ -215,24 +215,17 @@ describe('Bungie maintenance', () => {
         expect(body.status).toBe('maintenance');
     });
 
-    /** Sets one signal to have been last seen `ageSec` ago. */
-    const signals = {
-        'crawl heartbeat': (ageSec: number) => setState('heartbeat', ageSec),
-        'session heartbeat': (ageSec: number) => setState('session_heartbeat', ageSec),
-        'Scanner Lag': seedScannerRaid,
-    };
-
     describe.each([
-        ['crawl heartbeat', 300, null],
-        ['session heartbeat', 900, 'sessionHeartbeatStale'],
-        ['Scanner Lag', 900, 'scannerLagStale'],
-    ] as const)('after a pause, the %s', (stale, threshold, flag) => {
+        ['crawl heartbeat', 300, null, (ageSec: number) => setState('heartbeat', ageSec)],
+        ['session heartbeat', 900, 'sessionHeartbeatStale', (ageSec: number) => setState('session_heartbeat', ageSec)],
+        ['Scanner Lag', 900, 'scannerLagStale', seedScannerRaid],
+    ] as const)('after a pause, the %s', (_name, threshold, flag, setLastSeen) => {
         async function verdictAfterPauseEnd(secondsSinceEnd: number) {
             recordBungieMaintenancePause('test');
             advance(FIXED + GRACE + secondsSinceEnd);
-            for (const [name, seenAgo] of Object.entries(signals)) {
-                seenAgo(name === stale ? LONG_AGO : 10);
-            }
+            setState('heartbeat', 10);
+            setState('session_heartbeat', 10);
+            setLastSeen(LONG_AGO);
             return verdict();
         }
 

@@ -28,6 +28,7 @@ import { stubBungieProfiles } from './bungie-stub';
 const PLAYER_ID = '4611686018488990001';
 const SECOND = 1_000;
 const PAUSE_SECONDS = 300;
+const GRACE_SECONDS = 120;
 
 const dataDir = path.dirname(process.env.RAID_TRACKER_DB_PATH!);
 const leaseFile = path.join(dataDir, 'maintenance-cleanup.lease');
@@ -44,6 +45,7 @@ beforeEach(() => {
     vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', undefined);
     vi.stubEnv('BUNGIE_MAINTENANCE_QUIESCE_GRACE_MS', undefined);
     vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', undefined);
+    vi.stubEnv('BUNGIE_MAINTENANCE_GRACE_MS', undefined);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 });
 
@@ -96,6 +98,70 @@ describe('a Maintenance Pause with the cleanup switch unset', () => {
     });
 });
 
+/**
+ * Workers have to ask Bungie again before anyone can know it is back, and for those seconds the
+ * site used to say maintenance was over, every five minutes of a long outage. So the workers are
+ * let go at the end of the fixed period, and everyone else reads maintenance until the grace ends.
+ */
+describe('the grace after the fixed period of a Maintenance Pause', () => {
+    const active = () => getBungieMaintenanceStatus().active;
+
+    it('lets the workers go while maintenance is still reported, until its bound', async () => {
+        await meetMaintenance();
+        const wait = startWaiting();
+
+        await vi.advanceTimersByTimeAsync((PAUSE_SECONDS - 1) * SECOND);
+        expect(wait.returned()).toBe(false);
+
+        await vi.advanceTimersByTimeAsync(SECOND);
+        expect(wait.returned()).toBe(true);
+        expect(active()).toBe(true);
+
+        // A worker that comes back for its next cycle isn't held either.
+        const nextCycle = startWaiting();
+        await vi.advanceTimersByTimeAsync((GRACE_SECONDS - 1) * SECOND);
+        expect(nextCycle.returned()).toBe(true);
+        expect(active()).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(SECOND);
+        expect(active()).toBe(false);
+    });
+
+    it.each([
+        ['45000', 45],
+        // No grace at all: the pause is over when the fixed period is.
+        ['0', 0],
+        // A value that means nothing falls back to the default rather than to no grace.
+        ['-1', GRACE_SECONDS],
+        ['soon', GRACE_SECONDS],
+    ])('lasts as long as BUNGIE_MAINTENANCE_GRACE_MS=%s says, without holding the workers longer', async (configured, seconds) => {
+        vi.stubEnv('BUNGIE_MAINTENANCE_GRACE_MS', configured);
+        await meetMaintenance();
+        const wait = startWaiting();
+
+        await vi.advanceTimersByTimeAsync(PAUSE_SECONDS * SECOND);
+        expect(wait.returned()).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(Math.max(0, seconds * SECOND - 1));
+        expect(active()).toBe(seconds > 0);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(active()).toBe(false);
+    });
+
+    it('says how long the workers stay away, not how long maintenance is reported', async () => {
+        // The operator reads these lines to know when Bungie will next be asked.
+        const warn = vi.spyOn(console, 'warn');
+        const log = vi.spyOn(console, 'log');
+        await meetMaintenance();
+        startWaiting();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(warn.mock.calls.flat().join()).toContain('Pausing Bungie work for 300s');
+        expect(log.mock.calls.flat().join()).toContain('waiting for 300.0s of Bungie maintenance pause');
+        vi.restoreAllMocks();
+    });
+});
+
 describe('a Maintenance Pause with the cleanup switched on', () => {
     beforeEach(() => {
         vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_ENABLED', 'true');
@@ -138,6 +204,42 @@ describe('a Maintenance Pause with the cleanup switched on', () => {
 
         await vi.advanceTimersByTimeAsync((PAUSE_SECONDS - 1) * SECOND);
         expect(getBungieMaintenanceStatus()).toMatchObject({ active: true, cleanupStatus: 'succeeded', cleanupFinishedAt });
+    });
+
+    it('is not started again when maintenance answered in the grace renews the pause', async () => {
+        // To the operator a long outage is one event, so it gets one cleanup. The grace is what
+        // keeps it one: without it, each renewal came after the pause had lapsed.
+        await meetMaintenance();
+        startWaiting();
+        await vi.advanceTimersByTimeAsync((PAUSE_SECONDS + 1) * SECOND);
+        const { cleanupFinishedAt } = getBungieMaintenanceStatus();
+        expect(cleanupFinishedAt).not.toBeNull();
+
+        await meetMaintenance();
+        startWaiting();
+        await vi.advanceTimersByTimeAsync((PAUSE_SECONDS - 1) * SECOND);
+        expect(getBungieMaintenanceStatus()).toMatchObject({ active: true, cleanupStatus: 'succeeded', cleanupFinishedAt });
+    });
+
+    it('can start in the grace, which is part of the pause', async () => {
+        vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', String((PAUSE_SECONDS + 30) * SECOND));
+        await meetMaintenance();
+        await vi.advanceTimersByTimeAsync((PAUSE_SECONDS + 29) * SECOND);
+        const early = startWaiting();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(early.returned()).toBe(true);
+        expect(cleanupStatus()).toBe('pending');
+
+        // The next worker to begin a cycle runs it, and is held until it is done.
+        await vi.advanceTimersByTimeAsync(SECOND);
+        const wait = startWaiting();
+        expect(cleanupStatus()).toBe('quiescing');
+        await vi.advanceTimersByTimeAsync(SECOND);
+        expect(wait.returned()).toBe(false);
+
+        await vi.advanceTimersByTimeAsync(5 * SECOND);
+        expect(cleanupStatus()).toBe('succeeded');
+        expect(wait.returned()).toBe(true);
     });
 
     it('waits for an explicitly set delay instead of the default', async () => {

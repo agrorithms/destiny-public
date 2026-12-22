@@ -237,8 +237,10 @@ describe('Bungie maintenance', () => {
         }
 
         it(`is not degraded when the pause ended ${threshold}s ago`, async () => {
-            const { http, body } = await verdictAfterPauseEnd(threshold);
+            const { http, cacheControl, body } = await verdictAfterPauseEnd(threshold);
             expect(http).toBe(200);
+            // Back to the short cache healthy answers have always had.
+            expect(cacheControl).toContain('s-maxage=');
             expect(body.status).toBe('ok');
             if (flag) expect(body[flag]).toBe(false);
         });

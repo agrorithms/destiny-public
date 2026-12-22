@@ -839,3 +839,97 @@ database with no statistics already plans the unpinned statement `SCAN pp` first
 Evidence (outside the repo, in `~/r07-analyze`): `stat1-{before,after}.txt`,
 `survey-{before,after}-{1,2}.txt`, `survey.js`, `live-{before,after}.txt`, `live-plans.ts`. #9044's
 runs: `live-plans-9044.ts` and `live9044-{unpinned,pinned}-{before,after}-{1,2}.txt`.
+
+## 2026-12-21 — The Downtime Cleanup is off by default; the first `VACUUM` is run by hand (#9038)
+
+A Maintenance Pause used to start a Downtime Cleanup by itself. It now does so only when
+`BUNGIE_MAINTENANCE_CLEANUP_ENABLED` is `true` ([`env-vars.md`](env-vars.md)), and the default is off.
+The cleanup blocks its process for a minute or more, and a kill in that time leaves the database shut
+to every process until it is reset by hand. The first run on prod should therefore happen at a chosen
+time, with somebody watching. The delay before a cleanup may start also drops from 5 minutes to 60
+seconds, so that it fits inside a single pause once the switch is on.
+
+`ANALYZE` stays in the cleanup: that was checked on 2026-11-24 (#9039, the entry above).
+
+### Runbook: the first `VACUUM`, by hand
+
+Run everything from the app's directory on the box. The site stays up but serves saved snapshots or a
+maintenance message while the database is closed. Don't deploy, reboot or press Ctrl+C between steps
+5 and 6: that is the kill described above.
+
+1. **Confirm #9044 is deployed.** The script ends with `ANALYZE`, and without #9044 that makes the
+   30-day leaderboard about 70% slower. The build the web app serves must contain the pinned join, and
+   `web` must have been restarted since that build:
+
+   ```bash
+   grep -rl "CROSS JOIN pgcr_players" .next/server --include=*.js | head -1   # must print a file
+   ls -l --time-style=full-iso .next/BUILD_ID                                 # when it was built
+   pm2 describe web | grep -E "created at|uptime"                             # must be later
+   ```
+
+   If either check fails, stop here.
+2. **Stop the workers**, and any `npm run discover` that is running: `pm2 stop crawler scanner`
+3. **Take a backup** and note how long it takes: `time npx tsx scripts/backup-db.ts`
+4. **Record the size and the free pages**, and check the disk. `VACUUM` can need up to twice the
+   database's size in free space, on top of the backup.
+
+   ```bash
+   ls -la data/raid-tracker.db*; df -h data
+   node -e "const D=require('better-sqlite3');const d=new D('data/raid-tracker.db',{readonly:true});for(const p of ['page_count','freelist_count','page_size'])console.log(p,d.pragma(p,{simple:true}))"
+   ```
+
+5. **Run the maintenance script and time it.** `--force` is needed whenever Bungie is not in
+   maintenance. The script refuses to run within 48 hours of the last completed cleanup.
+
+   ```bash
+   time npm run db-maintenance -- --force
+   ```
+
+   It must end with `DB cleanup completed successfully.` On an x86 dev machine the whole cleanup took
+   about 50 to 90 seconds on a compact 2 GB file. Expect longer on the ARM box, and longer again if
+   the file holds many free pages.
+6. **Restart the workers:** `pm2 start crawler scanner`. The script restarts only workers that it
+   stopped itself, so after step 2 it leaves them stopped.
+7. **Check.** Repeat step 4's commands: `freelist_count` should be near 0. `pm2 ls` shows both workers
+   online, and `/api/status` returns to `ok`. Record here the sizes, the free pages and the time taken:
+   that time is how long a kill would be dangerous once the switch is on.
+
+**Before first setting `BUNGIE_MAINTENANCE_CLEANUP_ENABLED=true`,** repeat step 1, because the
+automatic cleanup runs the same `ANALYZE`. An interrupted cleanup should also recover by itself by
+then; today it needs the steps below.
+
+### Recovery: a cleanup was interrupted and the database stays shut
+
+Signs: every page shows the maintenance state long after Bungie is back, the workers log
+`Database maintenance is in progress`, and PM2 shows the crawler or the scanner as `errored`. PM2 gives
+up on them because each opens the database as it starts. A restart alone doesn't help: the gate is two
+files next to the database, `data/maintenance-state.json` and `data/maintenance-cleanup.lease`.
+
+1. **Make sure no cleanup is still running.** The lease names its owner as `<worker>-<pid>`. If that
+   process is alive and is the crawler, the scanner or the maintenance script, wait for it instead.
+
+   ```bash
+   cat data/maintenance-cleanup.lease
+   ps -p <pid> -o pid,etime,args
+   ```
+
+2. **Stop the workers**, so nothing else writes the state file: `pm2 stop crawler scanner`
+3. **Reset the three fields that hold the gate shut.** `dbQuiesceActive` stops every process from
+   opening the database, `isVacuuming` keeps the workers waiting, and an unfinished `cleanupStatus`
+   makes the maintenance script refuse to run. Leave the other fields as they are.
+
+   ```bash
+   node -e "const fs=require('fs'),f='data/maintenance-state.json',s=JSON.parse(fs.readFileSync(f));Object.assign(s,{dbQuiesceActive:false,isVacuuming:false,cleanupStatus:'failed'});fs.writeFileSync(f,JSON.stringify(s,null,2))"
+   ```
+
+4. **Delete the lease**, or no later cleanup can start: `rm data/maintenance-cleanup.lease`
+5. **Check the database.** SQLite rolls back an interrupted `VACUUM`, so this should print `ok`. If it
+   doesn't, restore the latest backup ("Backups" at the top of this file).
+
+   ```bash
+   node -e "const D=require('better-sqlite3');console.log(new D('data/raid-tracker.db').pragma('quick_check',{simple:true}))"
+   ```
+
+6. **Start the workers again,** including any that PM2 marked `errored`:
+   `pm2 restart crawler scanner`, then `pm2 ls`. The web app needs no restart: it checks the state file
+   on every database access.

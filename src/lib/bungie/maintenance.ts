@@ -248,8 +248,9 @@ export async function maybeRunDowntimeCleanup(source: string, shouldStop?: () =>
         return;
     }
 
-    // Below the quiesce check on purpose: a cleanup run by hand (scripts/run-db-maintenance.ts)
-    // ignores the switch and still needs every worker to let go of the database.
+    // The switch only stops a pause from starting a cleanup. Letting go of the database for one
+    // run by hand (scripts/run-db-maintenance.ts) doesn't depend on it: the quiesce check above
+    // does that first, and so does waitForBungieMaintenancePause after this returns.
     if (!isCleanupEnabled() || !isCleanupEligibleNow()) {
         return;
     }

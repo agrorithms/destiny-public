@@ -112,6 +112,15 @@ describe('Bungie-level errors', () => {
         expect(isBungieSystemDisabledError(error)).toBe(false);
     });
 
+    it('leaves the status name empty when a Bungie error on a 503 gives only a code', async () => {
+        // Maintenance is recognised by the name, so a missing one must read as no name at all.
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ ErrorCode: 5 }, { status: 503 })));
+
+        const error = await makeClient().getPGCR('123').catch((e) => e);
+
+        expect(error).toMatchObject({ errorCode: 5, errorStatus: '' });
+    });
+
     it.each([
         ['JSON with no ErrorCode', '{"error":"upstream"}'],
         ['a success envelope', '{"ErrorCode":1,"ErrorStatus":"Success","Message":"Ok"}'],

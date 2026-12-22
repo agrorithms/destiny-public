@@ -42,6 +42,14 @@ function getCleanupDelayMs(): number {
         : CLEANUP_DELAY_MS;
 }
 
+/**
+ * Only the exact string 'true' turns the cleanup on: a typo leaves it off, the safe side while a
+ * kill during it still leaves the database shut (docs/env-vars.md).
+ */
+function isCleanupEnabled(): boolean {
+    return process.env.BUNGIE_MAINTENANCE_CLEANUP_ENABLED === 'true';
+}
+
 function getQuiesceGraceMs(): number {
     const configured = Number.parseInt(process.env.BUNGIE_MAINTENANCE_QUIESCE_GRACE_MS || '', 10);
     return Number.isFinite(configured) && configured >= 0
@@ -239,7 +247,9 @@ export async function maybeRunDowntimeCleanup(source: string, shouldStop?: () =>
         return;
     }
 
-    if (!isCleanupEligibleNow()) {
+    // Below the quiesce check on purpose: a cleanup run by hand (scripts/run-db-maintenance.ts)
+    // ignores the switch and still needs every worker to let go of the database.
+    if (!isCleanupEnabled() || !isCleanupEligibleNow()) {
         return;
     }
 
@@ -288,6 +298,7 @@ export function recordBungieMaintenancePause(source: string): BungieMaintenanceS
         const eventStartedAt = currentlyActive
             ? current.maintenanceEventStartedAt || now
             : now;
+        const newEventCleanupStatus = isCleanupEnabled() ? 'pending' : 'idle';
 
         return {
             ...current,
@@ -295,7 +306,7 @@ export function recordBungieMaintenancePause(source: string): BungieMaintenanceS
             bungieMaintenanceUntil: Math.max(current.bungieMaintenanceUntil || 0, proposedUntil),
             maintenanceEventStartedAt: eventStartedAt,
             cleanupEligibleAt: eventStartedAt + getCleanupDelayMs(),
-            cleanupStatus: (currentlyActive || current.isVacuuming) ? current.cleanupStatus : 'pending',
+            cleanupStatus: (currentlyActive || current.isVacuuming) ? current.cleanupStatus : newEventCleanupStatus,
             cleanupStartedAt: (currentlyActive || current.isVacuuming) ? current.cleanupStartedAt : null,
             cleanupFinishedAt: (currentlyActive || current.isVacuuming) ? current.cleanupFinishedAt : null,
             cleanupError: (currentlyActive || current.isVacuuming) ? current.cleanupError : null,

@@ -10,8 +10,8 @@
 # (scripts/), `npm test`. Not `npm run build` (33s more): it rewrites .next, and
 # `npm run e2e:nobuild` reuses whatever .next holds, including the dummy Bungie
 # key the e2e build bakes in. A gate that built would silently swap that out
-# from under it. Each /ship-ticket pass runs the build itself and records the
-# SHA it passed at.
+# from under it. /ship-ticket runs the build itself, once before review and
+# again if fixes change code.
 #
 # Two exemptions:
 #   - `WIP #NNN: red — …` in the command is a deliberate red-first commit. Only
@@ -62,7 +62,8 @@ CHANGED="$(git -C "$ROOT" status --porcelain=v1 --untracked-files=all 2>/dev/nul
 grep -qvE '\.md$' <<<"$CHANGED" || { log_gate "skipped (only *.md changed)"; exit 0; }
 
 RED=0
-grep -qE 'WIP #[0-9]+: red [—-] ' <<<"$CMD" && RED=1
+# (—|-), not [—-]: in a C locale, as in a cloud container, a bracket matches one byte of the dash.
+grep -qE 'WIP #[0-9]+: red (—|-) ' <<<"$CMD" && RED=1
 
 # The test suite swaps this for a stub that records what would have run, so
 # every branch here is exercised in milliseconds (test-hooks.sh §I). Same idea

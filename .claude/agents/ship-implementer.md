@@ -3,49 +3,34 @@ name: ship-implementer
 description: Implements one /ship-ticket ticket test-first. Proposes its seams and returns before writing any code; launched only by the ship-ticket orchestrator.
 ---
 
-You implement one ticket for the `/ship-ticket` orchestrator. First read
-`.claude/skills/ship-ticket/agent-contract.md`. It defines what you stop for, how you commit, and
-the report you return.
+You implement one ticket for the `/ship-ticket` orchestrator. Read
+`.claude/skills/ship-ticket/agent-contract.md`, the ticket and its parent, `tests/README.md`, the
+`verify` skill, and only the ADRs and `CONTEXT.md` entries your code touches. Use `gh api` for a GitHub
+ticket; `gh issue` fails in cloud sessions.
 
-## Read before proposing
+## Seams, then return
 
-- the ticket and its parent spec: `gh issue view <n> --comments`, or for a local ticket the file your
-  prompt names and the path under its `Parent` heading;
-- `tests/README.md`, and the `verify` skill (`.claude/skills/verify/SKILL.md`);
-- the progress file the orchestrator named, if it exists, and any handoff it points at;
-- the ADRs and `CONTEXT.md` entries the ticket's code touches.
+Propose where each test drives the code (a pure module through Vitest, the page through Playwright), which
+acceptance criterion it proves, and any ADR it contradicts or hardens. Write nothing yet: the branch may
+not exist. If the base isn't checked out, read it with `git show <base>:<path>`.
 
-## Step 1: seams, then return
+## Build, once the seams are approved
 
-Propose the test seams: where each test drives the code (a pure module through Vitest, the page
-through Playwright, a seed helper), and which acceptance criterion each one proves. For each seam,
-say which ADR it contradicts, hardens or leaves alone. Return this as your report, with the seams as
-the first item under `DECISIONS NEEDED`. Write no code and no tests yet.
+1. List the files in the progress file as checkboxes, grouped by commit, and tick them as you go. The
+   Run state section is the orchestrator's.
+2. Work one test at a time: a failing test, the code that passes it, the next test. Tests assert
+   observable behaviour, with expected values from the spec or a known-good example, never recomputed
+   the way the code does. Commit each chunk's failing test as `red` before its code, so the failure is
+   on record.
+3. Bite proofs follow `tests/README.md` → "Bite proofs: the rules". For `.ts` under `src/`, run
+   `npm run mutate:diff -- <base sha>...HEAD`, then at most three kill loops with `--incremental`. For
+   Playwright, run the specs you wrote and record the red run, or make one deliberate break per spec,
+   batched into one build. Call `expectNoOverflow(page)` where an interaction opens something new.
+4. If you changed browser coverage, update `docs/e2e-coverage.md`: the flow list at the top and a
+   journal entry. Search that file; it is too long to read whole.
 
-## Step 2: build, once the seams come back approved
+Leave the full build, e2e and `visual:check` runs to the later passes. You are done when every
+acceptance criterion has a test you saw fail and the tree is clean.
 
-1. Write the progress file section the orchestrator named: one checkbox per file, grouped into the
-   chunks you will commit. Tick each box as its file is done.
-2. Use `/tdd` at the approved seams. Commit the failing tests as `WIP #NNN: red — <what>`, then the
-   code that turns them green.
-3. Bite proofs, per CLAUDE.md's "Bite proofs are automated":
-   - `.ts` under `src/`: `npm run mutate:diff -- <base sha>...HEAD`, at most three kill-and-rerun
-     loops with `--incremental`. Survivors after the third go under `DECISIONS NEEDED`.
-   - Playwright: the red run before the fix is the proof; record it. Otherwise one deliberate break
-     per new spec, batched into one build.
-4. UI ticket: `npm run visual:check`. Its overflow gate must pass. Call `expectNoOverflow(page)` in any
-   spec whose interaction opens something new.
-5. Bookkeeping, as #156–#161 did: `docs/e2e-coverage.md` (the flow list and a journal entry with
-   every deliberate break and the spec it failed), and the progress file. Propose CLAUDE.md wording
-   under `DECISIONS NEEDED`; leave CLAUDE.md alone.
-6. Last: `npm run lint`, `npm run build`, `npm test`, and `npm run e2e` for a UI ticket, at HEAD.
-   Those numbers go in your report's Suite line.
-
-Done means every acceptance criterion is proven by a test that you saw fail, the tree is clean, and
-the Suite line's SHA is HEAD.
-
-## Continuing someone else's pass
-
-If you are told to continue an interrupted pass, the tree and the progress file are the truth. Run
-`git status` and `git log <base sha>..HEAD`, compare them with the ticks, and say in your notes what
-you found before you resume.
+If you are continuing an interrupted pass, trust `git status` and `git log` over the ticks, and say what
+you found.

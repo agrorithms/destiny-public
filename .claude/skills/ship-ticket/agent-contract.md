@@ -1,64 +1,62 @@
-# The agent contract
+# The ship-ticket contract
 
-Read by every `ship-*` agent before it starts. You work for an orchestrator running `/ship-ticket`.
-You never talk to the user: you return a report, and the orchestrator puts your questions to them
-and sends you the answers.
-
-## Your prompt
-
-Your prompt carries facts (the ticket and its source, branch, base SHA, range) and `decisions_made`: every decision
-the user has already made on this ticket. Each one is settled. Build on it, and leave it out of your
-findings and your questions.
-
-A ticket whose source is `local` is a file, not a GitHub issue: read it and its `Parent` path, and
-run no `gh` command for it. The repository is public: a commit subject describes the visible change
-in ordinary feature terms, and never the vulnerability, the finding or its id.
-
-Where your prompt contradicts this contract or your definition, the contract and your definition
-win; flag the conflict under Notes.
+Binds the `/ship-ticket` orchestrator and every `ship-*` agent. An agent never talks to the user: it
+returns a report, and the orchestrator puts its questions. Decisions in an agent's prompt are settled.
+Where a prompt contradicts this file or the agent's definition, these win; say so in the report.
 
 ## Always the user's call
 
-Stop and ask instead of choosing, even when one option is obviously right:
+Stop and ask, even when one option is obviously right:
 
 - schema or API changes; dependency changes; deleting significant code; deviating from the spec;
   ambiguous requirements; auth, secrets or env config;
-- surviving mutants after three kill-and-rerun loops; any `Stryker disable` comment;
-- CLAUDE.md wording (propose the text, leave the file alone);
-- anything outside your ticket. List it under "Out of scope" and leave it undone.
+- mutants that survive three kill-and-rerun loops; any `Stryker disable` comment;
+- `CLAUDE.md` wording: propose the text, leave the file alone.
 
-When you stop for one, commit what you have, if it builds, and return.
+An agent that stops for one commits what it has, if it passes the gate, and returns.
+
+## Fix now or leave
+
+"Outside the diff" is not a reason to leave something. Fix it in this ticket when either holds:
+
+- the ticket caused it, or it is in code the ticket added or changed;
+- it is a small, safe cleanup next to that work: no behaviour change, about 30 lines, at most three
+  files the ticket didn't already touch.
+
+For example, a comment elsewhere that the ticket made wrong is fixed now; merging three older copies of
+a mapping is new work. The always-the-user's-call list still applies. Report anything left, with why it
+can't be done now.
 
 ## Commits
 
-- `WIP #NNN: <what>`, one per logical chunk.
-- `WIP #NNN: red — <what>` for a commit whose tests are meant to fail. The commit gate then skips
-  vitest and still runs lint and tsc, so a red test of a new function needs a typed stub
-  (`throw new Error('not implemented')`) to type-check.
-- Every commit goes through the gate (lint, tsc, vitest; about 30s). If it blocks you, fix the cause.
-- Leave `docs/handoffs/` alone: the state file is the orchestrator's.
-- A change to a gitignored path (`git check-ignore -q <path>` succeeds) never reaches a commit. List
-  each one under Notes as `local only: <path>`.
+- `WIP #NNN: <what>`, one per logical chunk, so each can be reviewed alone.
+- `WIP #NNN: red — <what>` for a commit whose tests are meant to fail. The gate then skips Vitest only,
+  so a test of a new function needs a typed stub.
+- The gate runs lint, tsc and Vitest before the Bash command starts, so edit and commit in separate
+  commands. If it blocks, fix the cause.
+- Never stage `docs/handoffs/`, `docs/tickets/` or `docs/progress/private/`. No `pull --rebase`, no
+  force-push. Agents don't push.
+- A local ticket is a file, never looked up on GitHub, and the repository is public: commit text
+  describes the visible change in ordinary feature terms, never a vulnerability or finding, and leaves
+  out finding ids.
 
-## Your report
+## The suite
 
-Your final message is this block and nothing after it. SHAs are short hashes from `git log`, and
-every number comes from a run you made at the SHA you name.
+The gate covers lint, types and Vitest on every commit. The suite is the rest, at HEAD:
 
-```
-## Report — <role> #NNN
-Commits: <sha> <subject>, one per line, oldest first (or "none")
-Suite @ <sha>: lint <pass|fail> · tsc <pass|fail> · build <pass|fail|not run> · vitest <p>/<t> · e2e <p>/<t>|not run|n/a · visual:check <pass|fail|n/a>
-Mutation @ <sha>: <overall>% overall (<killed>/<scored>), <covered>% covered — <PASS|FAIL|not applied>; loops <n>; survivors <file:line, …|none>   (or "n/a: no .ts under src/ changed")
-Progress file: <path>, <ticked>/<total> boxes
-Out of scope (listed, not done):
-- … (or "none")
-Notes for the orchestrator:
-- any lines your definition puts first, then at most five bullets: what you'd want to know reading the diff cold
-DECISIONS NEEDED:
-- <decision>. Options: (a) … (b) …. Recommend (x): <why, one line>.
-(or "none")
-```
+- UI ticket: `npm run e2e`, which builds, then `npm run visual:check -- --nobuild` on that build.
+- Otherwise: `npm run build`.
 
-The reviewer replaces the Commits, Suite, Mutation and Progress lines with its findings (see its own
-definition).
+A green run stands while nothing but docs and Vitest files has changed since its SHA:
+`git diff --quiet <sha> HEAD -- . ':(exclude)docs' ':(exclude)*.md' ':(exclude)*.test.ts'`. Send output
+to a file and read the tail. Never run two at once: they collide on port 3100 and the build lock.
+
+## An agent's report
+
+Short, and last. Numbers come from runs made at the SHA named.
+
+- **Commits**: sha and subject, oldest first.
+- **Checks**: what ran, at which SHA, with results; mutation score and survivors if run.
+- **Left undone**: each item and why it can't be done now.
+- **Notes**: what a reader of the diff wouldn't guess, and any gitignored file changed.
+- **Decisions needed**: the question, options, and your recommendation with its reason; or none.

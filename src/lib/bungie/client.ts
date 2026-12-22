@@ -39,12 +39,14 @@ export class BungieAPIError extends Error {
     }
 }
 
+/** Only the code is certain: it is what tells a Bungie error from any other JSON. */
+type BungieErrorBody = Partial<BungieResponse<unknown>> & Pick<BungieResponse<unknown>, 'ErrorCode'>;
+
 /** The Bungie error in a non-2xx body, or null for anything else, such as a Cloudflare HTML page. */
-function parseBungieError(text: string): Partial<BungieResponse<unknown>> & { ErrorCode: number } | null {
+function parseBungieError(text: string): BungieErrorBody | null {
     try {
-        const body = JSON.parse(text) as Partial<BungieResponse<unknown>> | null;
-        const errorCode = body?.ErrorCode;
-        return typeof errorCode === 'number' && errorCode !== 1 ? { ...body, ErrorCode: errorCode } : null;
+        const body = JSON.parse(text) as BungieErrorBody | null;
+        return typeof body?.ErrorCode === 'number' && body.ErrorCode !== 1 ? body : null;
     } catch {
         return null;
     }

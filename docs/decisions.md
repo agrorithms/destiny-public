@@ -886,8 +886,8 @@ maintenance message while the database is closed. Don't deploy, reboot or press 
    ```
 
    It must end with `DB cleanup completed successfully.` On an x86 dev machine the whole cleanup took
-   about 50 to 90 seconds on a 2 GB file with few free pages. Expect longer on the ARM box, and longer again if
-   the file holds many free pages.
+   between 18 and 90 seconds on a 2 GB file with few free pages. Expect longer on the ARM box, and
+   longer again if the file holds many free pages.
 6. **Restart the workers:** `pm2 start crawler scanner`. The script restarts only workers that it
    stopped itself, so after step 2 it leaves them stopped.
 7. **Check.** Repeat step 4's commands: `freelist_count` should be near 0. `pm2 ls` shows both workers

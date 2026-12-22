@@ -89,8 +89,8 @@ describe('Bungie-level errors', () => {
     });
 
     it('keeps the HTTP status and the whole body in the message of a typed non-2xx error', async () => {
-        // The wording is the contract: the scanner retries on "503" in it, and the privacy
-        // checks fall back to finding "ErrorCode":1665 in it.
+        // The wording is the contract: the scanner retries on "503" in it, and the crawler
+        // reads Bungie's own sentence out of the body when it logs a private player.
         const body = '{"ErrorCode":1665,"ErrorStatus":"DestinyPrivacyRestriction","Message":"No peeking!"}';
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 500 })));
 

@@ -12,7 +12,8 @@ import { readMaintenanceState, writeMaintenanceState, type MaintenanceState } fr
  */
 
 const DEFAULT_FIXED_PERIOD_MS = 300000;
-// Longer than a request can take to time out, so the first real answer lands inside it.
+// Has to outlast the slowest first answer: a request's timeout plus the rest of the session poll it
+// belongs to, which records maintenance only once all its checks are done (docs/env-vars.md).
 const DEFAULT_GRACE_MS = 120000;
 const STATE_CACHE_MS = 1000;
 

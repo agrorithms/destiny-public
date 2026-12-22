@@ -157,8 +157,10 @@ describe('the grace after the fixed period of a Maintenance Pause', () => {
         startWaiting();
         await vi.advanceTimersByTimeAsync(0);
 
-        expect(warn.mock.calls.flat().join()).toContain('Pausing Bungie work for 300s');
-        expect(log.mock.calls.flat().join()).toContain('waiting for 300.0s of Bungie maintenance pause');
+        // Who and how many seconds, not the wording: 420s would be the pause with its grace.
+        const heldForThePause = /\btest\b.*\b300(\.0)?s\b/;
+        expect(warn.mock.calls.flat().join()).toMatch(heldForThePause);
+        expect(log.mock.calls.flat().join()).toMatch(heldForThePause);
     });
 });
 

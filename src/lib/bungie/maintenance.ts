@@ -17,9 +17,9 @@ const QUIESCE_GRACE_MS = 3000;
 const CLEANUP_RETRY_WINDOW_MS = 30000;
 
 export interface BungieMaintenanceStatus {
-    /** A pause or its grace is in force. What everything but the workers' wait and the cleanup should read. */
+    /** A pause is in force, grace included. What everything but the workers' wait and the cleanup should read. */
     active: boolean;
-    /** When the pause and its grace end, or when the last one ended. */
+    /** When the pause ends, grace included, or when the last one ended. */
     until: number | null;
     remainingMs: number;
     /** How much longer the workers may not call Bungie. Zero in the grace, when they ask again. */

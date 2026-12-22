@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import type { DestinyProfileResponse } from '@/lib/bungie/types';
 import { maintenanceResponse } from '../helpers/bungie-maintenance';
-import { bungieEnvelope } from '../helpers/bungie-profile-builder';
+import { bungieEnvelope, bungieError } from '../helpers/bungie-profile-builder';
 
 /**
  * Bungie's answer for one membership id, as the crawler's GetProfile call sees it.
@@ -44,12 +44,9 @@ export function stubBungieProfiles(
         if (answer === undefined) throw new Error(`No stubbed Bungie answer for ${membershipId}`);
         if (answer === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
         if (answer === 'maintenance') return maintenanceResponse(maintenanceStatus);
-        const body = answer === 'rejected'
-            ? bungieEnvelope(null, { ErrorCode: 1601, ErrorStatus: 'DestinyAccountNotFound', Message: 'Not found' })
-            : answer === 'pgcrNotFound'
-                ? bungieEnvelope(null, { ErrorCode: 1653, ErrorStatus: 'DestinyPGCRNotFound', Message: 'Not found' })
-                : bungieEnvelope(answer);
-        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        if (answer === 'rejected') return bungieError(1601, 'DestinyAccountNotFound');
+        if (answer === 'pgcrNotFound') return bungieError(1653, 'DestinyPGCRNotFound');
+        return new Response(JSON.stringify(bungieEnvelope(answer)), { status: 200, headers: { 'Content-Type': 'application/json' } });
     });
     return calls;
 }

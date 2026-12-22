@@ -54,6 +54,7 @@ afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
 });
 
 /** Asks Bungie for a profile, gets its maintenance answer, and pauses as each worker's catch does. */
@@ -158,7 +159,6 @@ describe('the grace after the fixed period of a Maintenance Pause', () => {
 
         expect(warn.mock.calls.flat().join()).toContain('Pausing Bungie work for 300s');
         expect(log.mock.calls.flat().join()).toContain('waiting for 300.0s of Bungie maintenance pause');
-        vi.restoreAllMocks();
     });
 });
 

@@ -1,9 +1,8 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getBungieMaintenanceStatus, recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
-import { maintenanceResponse, resetMaintenanceState } from '../helpers/bungie-maintenance';
-import { bungieEnvelope } from '../helpers/bungie-profile-builder';
+import { MAINTENANCE_STATUSES, maintenanceResponse, maintenanceStateFile, resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { bungieEnvelope, bungieError } from '../helpers/bungie-profile-builder';
 
 /**
  * Which Bungie answers end a Maintenance Pause. Every request the Tracker makes goes through the
@@ -19,7 +18,7 @@ const SECOND = 1_000;
 const FIXED = 300 * SECOND;
 const GRACE = 120 * SECOND;
 
-const stateFile = path.join(path.dirname(process.env.RAID_TRACKER_DB_PATH!), 'maintenance-state.json');
+const stateFile = maintenanceStateFile();
 
 let client: InstanceType<typeof import('@/lib/bungie/client').BungieClient>;
 
@@ -46,13 +45,9 @@ async function ask(answer: () => Response): Promise<void> {
     await client.getPGCR('17000000001').catch(() => undefined);
 }
 
-function envelope(ErrorCode: number, ErrorStatus: string, status = 200): Response {
-    return new Response(JSON.stringify(bungieEnvelope({}, { ErrorCode, ErrorStatus })), { status });
-}
-
-const success = () => envelope(1, 'Success');
+const success = () => new Response(JSON.stringify(bungieEnvelope({})), { status: 200 });
 const advance = (ms: number) => vi.setSystemTime(Date.now() + ms);
-const status = () => getBungieMaintenanceStatus();
+const status = getBungieMaintenanceStatus;
 
 /** Changes whenever the file is written, even with the same content: a write replaces the file. */
 function stateFileIdentity(): unknown {
@@ -69,11 +64,11 @@ describe('an answer from Bungie in the grace', () => {
 
     it.each([
         ['a success', success],
-        ['a PGCR not found', () => envelope(1653, 'DestinyPGCRNotFound')],
-        ['a private player', () => envelope(1665, 'DestinyPrivacyRestriction')],
-        ['a private player on a 500', () => envelope(1665, 'DestinyPrivacyRestriction', 500)],
-        ['an unknown account', () => envelope(1601, 'DestinyAccountNotFound')],
-        ['a game-server throttle on a 503', () => envelope(1672, 'DestinyThrottledByGameServer', 503)],
+        ['a PGCR not found', () => bungieError(1653, 'DestinyPGCRNotFound')],
+        ['a private player', () => bungieError(1665, 'DestinyPrivacyRestriction')],
+        ['a private player on a 500', () => bungieError(1665, 'DestinyPrivacyRestriction', 500)],
+        ['an unknown account', () => bungieError(1601, 'DestinyAccountNotFound')],
+        ['a game-server throttle on a 503', () => bungieError(1672, 'DestinyThrottledByGameServer', 503)],
     ])('ends the pause at that moment when it is %s', async (_name, answer) => {
         const answeredAt = Date.now();
         const log = vi.spyOn(console, 'log');
@@ -104,7 +99,7 @@ describe('an answer from Bungie in the grace', () => {
         expect(status().active).toBe(true);
     });
 
-    it.each([503, 200])('does not end it when it is maintenance again on HTTP %i', async (httpStatus) => {
+    it.each(MAINTENANCE_STATUSES)('does not end it when it is maintenance again on HTTP %i', async (httpStatus) => {
         await ask(() => maintenanceResponse(httpStatus));
         expect(status().active).toBe(true);
     });

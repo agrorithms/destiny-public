@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
 import { MAINTENANCE_STATUSES, maintenanceResponse, resetMaintenanceState } from '../helpers/bungie-maintenance';
-import { bungieEnvelope } from '../helpers/bungie-profile-builder';
+import { bungieEnvelope, bungieError } from '../helpers/bungie-profile-builder';
 import { buildPGCR, NON_RAID_HASH, RAID_HASH } from '../helpers/pgcr-builder';
 import { seedRun } from '../helpers/seed';
 
@@ -93,12 +93,6 @@ function stubBungie(
 function pgcrResponse(instanceId: bigint, activityHash: number): Response {
     const pgcr = buildPGCR({ instanceId: instanceId.toString(), activityHash });
     return new Response(JSON.stringify(bungieEnvelope(pgcr)), { status: 200 });
-}
-
-/** A Bungie-level failure, on an HTTP 200 unless the test says otherwise. */
-function bungieError(ErrorCode: number, ErrorStatus: string, status = 200): Response {
-    const body = bungieEnvelope(undefined, { ErrorCode, ErrorStatus, Message: 'Stubbed Bungie error' });
-    return new Response(JSON.stringify(body), { status });
 }
 
 /** How many times the scanner has asked for an id, this request included. */

@@ -15,7 +15,12 @@ export function maintenanceResponse(status: number = 503): Response {
     });
 }
 
-/** Forgets any Maintenance Pause, which lives in a file beside the test database, not in it. */
+/** Where a Maintenance Pause lives: a file beside the test database, not in it. */
+export function maintenanceStateFile(): string {
+    return path.join(path.dirname(process.env.RAID_TRACKER_DB_PATH!), 'maintenance-state.json');
+}
+
+/** Forgets any Maintenance Pause. */
 export function resetMaintenanceState(): void {
-    fs.rmSync(path.join(path.dirname(process.env.RAID_TRACKER_DB_PATH!), 'maintenance-state.json'), { force: true });
+    fs.rmSync(maintenanceStateFile(), { force: true });
 }

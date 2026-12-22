@@ -179,6 +179,12 @@ export function bungieEnvelope(response: unknown, overrides: BungieEnvelopeOverr
     };
 }
 
+/** An answer of Bungie's own that isn't a success, on an HTTP 200 unless the test says otherwise. */
+export function bungieError(ErrorCode: number, ErrorStatus: string, status = 200): Response {
+    const body = bungieEnvelope(undefined, { ErrorCode, ErrorStatus, Message: 'Stubbed Bungie error' });
+    return new Response(JSON.stringify(body), { status });
+}
+
 export interface LinkedProfileOverrides {
     membershipId?: string;
     membershipType?: number;

@@ -1,3 +1,4 @@
+import { envMs } from '../env';
 import { readMaintenanceState, writeMaintenanceState, type MaintenanceState } from './state';
 
 /**
@@ -20,17 +21,11 @@ const STATE_CACHE_MS = 1000;
 let cached: { state: MaintenanceState; readAt: number } | null = null;
 
 function getFixedPeriodMs(): number {
-    const configured = Number.parseInt(process.env.BUNGIE_SYSTEM_DISABLED_PAUSE_MS || '', 10);
-    return Number.isFinite(configured) && configured > 0
-        ? configured
-        : DEFAULT_FIXED_PERIOD_MS;
+    return envMs('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', DEFAULT_FIXED_PERIOD_MS);
 }
 
 function getGraceMs(): number {
-    const configured = Number.parseInt(process.env.BUNGIE_MAINTENANCE_GRACE_MS || '', 10);
-    return Number.isFinite(configured) && configured >= 0
-        ? configured
-        : DEFAULT_GRACE_MS;
+    return envMs('BUNGIE_MAINTENANCE_GRACE_MS', DEFAULT_GRACE_MS, 0);
 }
 
 /** When a pause that starts or is renewed at `now` ends, grace included. */

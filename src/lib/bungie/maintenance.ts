@@ -1,5 +1,6 @@
 import { BungieAPIError, isSystemDisabledStatus } from './client';
 import { closeDb, openMaintenanceDb } from '../db';
+import { envMs } from '../env';
 import {
     MaintenanceCleanupStatus,
     readMaintenanceState,
@@ -34,10 +35,7 @@ export interface BungieMaintenanceStatus {
 }
 
 function getCleanupDelayMs(): number {
-    const configured = Number.parseInt(process.env.BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS || '', 10);
-    return Number.isFinite(configured) && configured > 0
-        ? configured
-        : CLEANUP_DELAY_MS;
+    return envMs('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', CLEANUP_DELAY_MS);
 }
 
 /**
@@ -49,17 +47,11 @@ function isCleanupEnabled(): boolean {
 }
 
 function getQuiesceGraceMs(): number {
-    const configured = Number.parseInt(process.env.BUNGIE_MAINTENANCE_QUIESCE_GRACE_MS || '', 10);
-    return Number.isFinite(configured) && configured >= 0
-        ? configured
-        : QUIESCE_GRACE_MS;
+    return envMs('BUNGIE_MAINTENANCE_QUIESCE_GRACE_MS', QUIESCE_GRACE_MS, 0);
 }
 
 function getCleanupRetryWindowMs(): number {
-    const configured = Number.parseInt(process.env.BUNGIE_MAINTENANCE_CLEANUP_RETRY_WINDOW_MS || '', 10);
-    return Number.isFinite(configured) && configured > 0
-        ? configured
-        : CLEANUP_RETRY_WINDOW_MS;
+    return envMs('BUNGIE_MAINTENANCE_CLEANUP_RETRY_WINDOW_MS', CLEANUP_RETRY_WINDOW_MS);
 }
 
 function sleep(ms: number): Promise<void> {

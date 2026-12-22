@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BungieClient } from '@/lib/bungie/client';
 import {
@@ -44,6 +45,7 @@ beforeEach(() => {
     vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_ENABLED', undefined);
     vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', undefined);
     vi.stubEnv('BUNGIE_MAINTENANCE_QUIESCE_GRACE_MS', undefined);
+    vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_RETRY_WINDOW_MS', undefined);
     vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', undefined);
     vi.stubEnv('BUNGIE_MAINTENANCE_GRACE_MS', undefined);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
@@ -258,6 +260,68 @@ describe('a Maintenance Pause with the cleanup switched on', () => {
         // Started late, it still runs to the end.
         await vi.advanceTimersByTimeAsync(5 * SECOND);
         expect(cleanupStatus()).toBe('succeeded');
+    });
+});
+
+/**
+ * The knobs a cleanup reads as it runs. A value that means nothing falls back to the default, so a
+ * typo can't start a cleanup at once or leave the other processes no time to close the database.
+ */
+describe('how long each step of a cleanup takes', () => {
+    it.each(['0', 'soon'])('starts at the default delay when BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS=%s', async (configured) => {
+        vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_ENABLED', 'true');
+        vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', configured);
+        await meetMaintenance();
+        startWaiting();
+
+        await vi.advanceTimersByTimeAsync(59 * SECOND);
+        expect(cleanupStatus()).toBe('pending');
+        await vi.advanceTimersByTimeAsync(2 * SECOND);
+        expect(cleanupStatus()).toBe('quiescing');
+    });
+
+    it.each([
+        [undefined, 3],
+        ['10000', 10],
+        // No wait at all, which is allowed here.
+        ['0', 0],
+        ['-1', 3],
+    ])('gives the other processes BUNGIE_MAINTENANCE_QUIESCE_GRACE_MS=%s to close the database', async (configured, seconds) => {
+        vi.stubEnv('BUNGIE_MAINTENANCE_QUIESCE_GRACE_MS', configured);
+        const cleanup = executeMaintenanceCleanup('manual', 'manual-1');
+
+        if (seconds > 0) {
+            await vi.advanceTimersByTimeAsync(seconds * SECOND - 1);
+            expect(cleanupStatus()).toBe('quiescing');
+        }
+        await vi.advanceTimersByTimeAsync(1);
+        expect(cleanupStatus()).toBe('succeeded');
+        expect(await cleanup).toBe(true);
+    });
+
+    it.each([
+        [undefined, 30],
+        ['5000', 5],
+        ['0', 30],
+    ])('keeps trying a locked database for as long as BUNGIE_MAINTENANCE_CLEANUP_RETRY_WINDOW_MS=%s says', async (configured, seconds) => {
+        vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_RETRY_WINDOW_MS', configured);
+        vi.stubEnv('BUNGIE_MAINTENANCE_QUIESCE_GRACE_MS', '0');
+        // SQLite waits for a lock in real time, which the faked clock can't shorten.
+        vi.stubEnv('SQLITE_BUSY_TIMEOUT_MS', '1');
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const other = new Database(process.env.RAID_TRACKER_DB_PATH!);
+        try {
+            other.exec('BEGIN IMMEDIATE');
+            const cleanup = executeMaintenanceCleanup('manual', 'manual-1');
+
+            await vi.advanceTimersByTimeAsync((seconds - 1) * SECOND);
+            expect(cleanupStatus()).toBe('running');
+            await vi.advanceTimersByTimeAsync(2 * SECOND);
+            expect(cleanupStatus()).toBe('failed');
+            expect(await cleanup).toBe(false);
+        } finally {
+            other.close();
+        }
     });
 });
 

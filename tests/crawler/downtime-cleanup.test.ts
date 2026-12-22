@@ -10,6 +10,7 @@ import {
     waitForBungieMaintenancePause,
 } from '@/lib/bungie/maintenance';
 import { getDb } from '@/lib/db';
+import { resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { resetTestDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
 import { stubBungieProfiles } from './bungie-stub';
@@ -29,13 +30,12 @@ const SECOND = 1_000;
 const PAUSE_SECONDS = 300;
 
 const dataDir = path.dirname(process.env.RAID_TRACKER_DB_PATH!);
-const stateFile = path.join(dataDir, 'maintenance-state.json');
 const leaseFile = path.join(dataDir, 'maintenance-cleanup.lease');
 const snapshotDir = path.join(dataDir, 'maintenance-snapshots');
 
 beforeEach(() => {
     // Each test starts as a Tracker that has never seen maintenance.
-    fs.rmSync(stateFile, { force: true });
+    resetMaintenanceState();
     fs.rmSync(leaseFile, { force: true });
     fs.rmSync(snapshotDir, { recursive: true, force: true });
     resetTestDb();

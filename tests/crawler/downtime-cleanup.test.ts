@@ -42,6 +42,7 @@ beforeEach(() => {
     // Whatever the shell running the suite has set, each test states its own knobs.
     vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_ENABLED', undefined);
     vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', undefined);
+    vi.stubEnv('BUNGIE_MAINTENANCE_QUIESCE_GRACE_MS', undefined);
     vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', undefined);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 });
@@ -150,7 +151,7 @@ describe('a Maintenance Pause with the cleanup switched on', () => {
         await vi.advanceTimersByTimeAsync(2 * SECOND);
         expect(cleanupStatus()).toBe('quiescing');
 
-        // Let it finish: a cleanup abandoned here would leave its lease for the next test.
+        // Started late, it still runs to the end.
         await vi.advanceTimersByTimeAsync(5 * SECOND);
         expect(cleanupStatus()).toBe('succeeded');
     });

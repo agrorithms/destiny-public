@@ -18,7 +18,7 @@ const STATE_CACHE_MS = 1000;
 let cached: { state: MaintenanceState; readAt: number } | null = null;
 
 export function getMaintenanceGraceMs(): number {
-    const configured = Number.parseInt(process.env.BUNGIE_MAINTENANCE_GRACE_MS || '', 10);
+    const configured = Number.parseInt(process.env.BUNGIE_MAINTENANCE_GRACE_MS ?? String(DEFAULT_GRACE_MS), 10);
     return Number.isFinite(configured) && configured >= 0
         ? configured
         : DEFAULT_GRACE_MS;

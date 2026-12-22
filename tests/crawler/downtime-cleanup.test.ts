@@ -242,6 +242,18 @@ describe('a Maintenance Pause with the cleanup switched on', () => {
         expect(wait.returned()).toBe(true);
     });
 
+    it('never starts once the pause is over, however long the delay', async () => {
+        // Bungie is back by then and people are using the site, which a cleanup would close on them.
+        vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', String((PAUSE_SECONDS + GRACE_SECONDS + 10) * SECOND));
+        await meetMaintenance();
+        await vi.advanceTimersByTimeAsync((PAUSE_SECONDS + GRACE_SECONDS + 20) * SECOND);
+
+        const wait = startWaiting();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(wait.returned()).toBe(true);
+        expect(cleanupStatus()).toBe('pending');
+    });
+
     it('waits for an explicitly set delay instead of the default', async () => {
         vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', '120000');
         await meetMaintenance();

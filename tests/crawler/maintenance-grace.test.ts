@@ -37,6 +37,7 @@ beforeEach(async () => {
 afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
 });
 
 /** One request, answered with `answer`. Whether it succeeds is not what these tests are about. */
@@ -75,6 +76,7 @@ describe('an answer from Bungie in the grace', () => {
         ['a game-server throttle on a 503', () => envelope(1672, 'DestinyThrottledByGameServer', 503)],
     ])('ends the pause at that moment when it is %s', async (_name, answer) => {
         const answeredAt = Date.now();
+        const log = vi.spyOn(console, 'log');
         await ask(answer);
 
         expect(status()).toMatchObject({ active: false, until: answeredAt });
@@ -83,6 +85,9 @@ describe('an answer from Bungie in the grace', () => {
         advance(5 * SECOND);
         await ask(success);
         expect(status().until).toBe(answeredAt);
+
+        // The operator dates the end of an outage from this line in the worker's log.
+        expect(log.mock.calls.flat().filter((line) => /maintenance pause over/i.test(String(line)))).toHaveLength(1);
     });
 
     // None of these is Bungie saying anything, good or bad: a gateway or the network is.
@@ -109,8 +114,10 @@ describe('an answer from Bungie in the grace', () => {
         // must not turn a good answer into a failed request.
         fs.mkdirSync(`${stateFile}.tmp`);
         try {
+            const logged = vi.spyOn(console, 'error');
             vi.stubGlobal('fetch', async () => success());
             await expect(client.getPGCR('17000000001')).resolves.toMatchObject({ ErrorCode: 1 });
+            expect(logged.mock.calls.flat().join()).toMatch(/could not record the end of the maintenance pause/i);
         } finally {
             fs.rmSync(`${stateFile}.tmp`, { recursive: true });
         }
@@ -149,12 +156,18 @@ describe('a proper answer outside the grace', () => {
         expect(status()).toMatchObject({ active: true, until: renewed });
     });
 
-    it('ends a pause another process started after this one last looked', async () => {
+    it('notices a pause another process started within a second, and not on every request', async () => {
+        // The scanner makes dozens of requests a second and the pause is in a file, so the client
+        // looks once a second. A fixed period this short is what lets the test see the difference.
         vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', '100');
         await ask(success);
         recordBungieMaintenancePause('another process');
 
-        advance(1_500);
+        advance(SECOND - 1);
+        await ask(success);
+        expect(status().active).toBe(true);
+
+        advance(1);
         await ask(success);
         expect(status()).toMatchObject({ active: false, until: Date.now() });
     });

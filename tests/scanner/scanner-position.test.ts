@@ -815,10 +815,11 @@ describe('Bungie maintenance', () => {
     // A game-server throttle also arrives on a 503, and is not maintenance: the id is worth
     // asking for again, and nothing pauses beyond the key.
     it('still retries an id throttled by the game server on a 503', async () => {
+        const throttled = start + BigInt(1);
         vi.stubEnv('BUNGIE_GAME_SERVER_BACKOFF_SEC', '0');
         stubBungie(
             (id) => id === confirmed,
-            (id) => (id === drewMaintenance && timesRequested(id) === 1
+            (id) => (id === throttled && timesRequested(id) === 1
                 ? bungieError(1672, 'DestinyThrottledByGameServer', 503)
                 : undefined)
         );
@@ -826,7 +827,7 @@ describe('Bungie maintenance', () => {
         await scanner.startScanner({ ...SCANNER_CONFIG, maxConsecutiveMisses: 3 });
         await vi.waitFor(() => expect(requested.length).toBeGreaterThan(BATCH_SIZE), WAIT);
 
-        expect(requested[BATCH_SIZE]).toBe(drewMaintenance);
+        expect(requested[BATCH_SIZE]).toBe(throttled);
         expect(getBungieMaintenanceStatus().active).toBe(false);
     });
 });

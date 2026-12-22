@@ -143,10 +143,10 @@ never share one.
 
 ```
 tests/
-├── crawler/             the active-session poll and loop, the crawl loop, and the Downtime Cleanup, against
-│                        the test db with fetch stubbed
+├── crawler/             the active-session poll and loop, the crawl loop, what a private player logs, and the
+│                        Downtime Cleanup, against the test db with fetch stubbed
 ├── db/                  tests that need a database
-├── fixtures/            captured Bungie PGCR JSON, the Archive seed, + README
+├── fixtures/            captured Bungie PGCR JSON, Bungie's maintenance body, the Archive seed, + README
 ├── helpers/             builders, seeding, db access — SHARED with e2e/
 ├── routes/              API route handlers called directly, against the test db
 ├── scanner/             the PGCR scanner's real loop, against the test db

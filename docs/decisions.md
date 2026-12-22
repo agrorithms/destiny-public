@@ -902,10 +902,10 @@ Ctrl+C: each is the kill described above. A dropped SSH connection is one too, s
    If it prints `Cleanup failed: ...` instead, the script has already reopened the database and
    released its lease, so the recovery steps below don't apply. What to do next depends on the error.
 
-   **If the error says `quick_check failed` or `malformed`, the database is damaged.** Leave the
-   workers stopped and restore a backup that passes the check in recovery step 5 below. Check step 3's
-   backup too before using it: it was copied from this file and may carry the same damage. Go on to
-   step 6 only after the restore.
+   **If the error says `quick_check failed`, `malformed` or `file is not a database`, the database is
+   damaged.** Leave the workers stopped and restore a backup that passes the check in recovery step 5
+   below. Check step 3's backup too before using it: it was copied from this file and may carry the
+   same damage. Go on to step 6 only after the restore.
 
    **For any other error,** confirm the reset with the commands here: the first should print `false`,
    the second `No such file or directory`. Then restart the workers (step 6) and investigate the error

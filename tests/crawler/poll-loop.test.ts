@@ -1,11 +1,9 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { startCrawler, stopCrawler } from '@/lib/crawler';
 import { claimSessionPollRequests, requestSessionPoll } from '@/lib/db/queries';
 import { resetTestDb, testDb } from '../helpers/db';
-import { MAINTENANCE_STATUSES } from '../helpers/bungie-maintenance';
+import { MAINTENANCE_STATUSES, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { buildActiveProfile, buildInactiveProfile } from '../helpers/bungie-profile-builder';
 import { askedAbout, stubBungieProfiles } from './bungie-stub';
 
@@ -62,11 +60,10 @@ describe('the active-session loop with a poll request pending', () => {
 describe('the active-session loop when Bungie answers maintenance', () => {
     const WAITING_ID = '4611686018488980002';
     const SECOND = 1_000;
-    const stateFile = path.join(path.dirname(process.env.RAID_TRACKER_DB_PATH!), 'maintenance-state.json');
     let crawler: typeof import('@/lib/crawler');
 
     beforeEach(async () => {
-        fs.rmSync(stateFile, { force: true });
+        resetMaintenanceState();
         resetTestDb();
         vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', undefined);
         vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_ENABLED', undefined);

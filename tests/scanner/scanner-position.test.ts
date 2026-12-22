@@ -757,8 +757,9 @@ describe('crossing an Id Hole', () => {
 // On 2026-11-19 Bungie answered maintenance for 54 minutes and the scanner asked at full rate
 // all the way through: 116,750 retries. The first such answer has to stop it.
 describe('Bungie maintenance', () => {
-    // Long enough to see that nothing is asked during it, on top of the loop's one-second checks.
-    const PAUSE_MS = 1500;
+    // Far longer than the gap between batches, and just under the wait's one-second check, so
+    // each pause costs the test one check rather than two.
+    const PAUSE_MS = 900;
     const drewMaintenance = start + BigInt(1);
     const confirmed = start + BigInt(2);
 

@@ -1,9 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
-import { MAINTENANCE_STATUSES, maintenanceResponse } from '../helpers/bungie-maintenance';
+import { MAINTENANCE_STATUSES, maintenanceResponse, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { buildInactiveProfile, bungieEnvelope } from '../helpers/bungie-profile-builder';
 import { buildPGCR, RAID_HASH } from '../helpers/pgcr-builder';
 import { seedPlayer } from '../helpers/seed';
@@ -23,8 +21,6 @@ const PLAYER_ID = '4611686018488995001';
 const INSTANCE_ID = '17000000001';
 const SECOND = 1_000;
 const PAUSE_SECONDS = 300;
-
-const stateFile = path.join(path.dirname(process.env.RAID_TRACKER_DB_PATH!), 'maintenance-state.json');
 
 /** The three Bungie calls one crawl makes, in order. */
 type Call = 'character ids' | 'activity history' | 'PGCR';
@@ -68,7 +64,7 @@ function startCrawlLoop(): Promise<void> {
 }
 
 beforeEach(async () => {
-    fs.rmSync(stateFile, { force: true });
+    resetMaintenanceState();
     resetTestDb();
     seedPlayer(PLAYER_ID, 'Crawled', 1);
     calls = [];

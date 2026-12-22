@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import systemDisabled from '../fixtures/bungie-system-disabled.json';
 
 /**
@@ -11,4 +13,9 @@ export function maintenanceResponse(status: number = 503): Response {
         status,
         headers: { 'Content-Type': 'application/json' },
     });
+}
+
+/** Forgets any Maintenance Pause, which lives in a file beside the test database, not in it. */
+export function resetMaintenanceState(): void {
+    fs.rmSync(path.join(path.dirname(process.env.RAID_TRACKER_DB_PATH!), 'maintenance-state.json'), { force: true });
 }

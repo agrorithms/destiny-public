@@ -25,9 +25,9 @@ describe('isBungieSystemDisabledError', () => {
     });
 
     it('ignores a plain HTTP failure', () => {
-        // request() throws a generic Error for non-2xx responses, so a 500 never
-        // reaches here as a BungieAPIError. Bungie 5xx storms are common and must
-        // not be mistaken for scheduled maintenance.
+        // request() throws a generic Error for a body that isn't Bungie's, such as this
+        // HTML page. Bungie 5xx storms are common and must not be mistaken for
+        // scheduled maintenance.
         const error = new Error('Bungie API error 500: <html>Internal Server Error</html>');
 
         expect(isBungieSystemDisabledError(error)).toBe(false);

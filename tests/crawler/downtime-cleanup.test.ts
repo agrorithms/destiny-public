@@ -91,3 +91,32 @@ describe('a Maintenance Pause with the cleanup switch unset', () => {
         expect(fs.existsSync(snapshotDir)).toBe(false);
     });
 });
+
+describe('a Maintenance Pause with the cleanup switched on', () => {
+    beforeEach(() => {
+        vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_ENABLED', 'true');
+    });
+
+    it('runs the cleanup once, from 60 seconds in, inside a pause no second answer extends', async () => {
+        // With the delay as long as the pause, the cleanup was eligible only for the moment a
+        // second worker's answer extended the pause by. One answer must be enough.
+        await meetMaintenance();
+        const wait = startWaiting();
+
+        await vi.advanceTimersByTimeAsync(59 * SECOND);
+        expect(cleanupStatus()).toBe('pending');
+
+        await vi.advanceTimersByTimeAsync(2 * SECOND);
+        const seen = [cleanupStatus()];
+        for (let second = 61; second < PAUSE_SECONDS - 1; second++) {
+            await vi.advanceTimersByTimeAsync(SECOND);
+            if (seen.at(-1) !== cleanupStatus()) seen.push(cleanupStatus());
+        }
+
+        // Finished while the pause still holds, and not started again in what was left of it.
+        expect(getBungieMaintenanceStatus().active).toBe(true);
+        expect(wait.returned()).toBe(false);
+        expect(seen).toEqual(['quiescing', 'succeeded']);
+        expect(getDb().open).toBe(true);
+    });
+});

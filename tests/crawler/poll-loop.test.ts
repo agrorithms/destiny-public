@@ -119,9 +119,10 @@ describe('the active-session loop when Bungie answers maintenance', () => {
             requestSessionPoll(REQUESTED_ID, 3);
 
             await crawler.startCrawler({ intervalMs: 3_600_000 });
-            await vi.advanceTimersByTimeAsync(30 * SECOND);
-            await vi.waitFor(() => expect(getBungieMaintenanceStatus().active).toBe(true));
-            detectedAt = Date.now();
+            // The loop's first poll, and so the maintenance answer, comes at exactly 30 seconds.
+            detectedAt = Date.now() + 30 * SECOND;
+            await vi.advanceTimersByTimeAsync(31 * SECOND);
+            expect(getBungieMaintenanceStatus().active).toBe(true);
             requestSessionPoll(WAITING_ID, 3);
         });
 
@@ -146,9 +147,33 @@ describe('the active-session loop when Bungie answers maintenance', () => {
             expect(getBungieMaintenanceStatus()).toMatchObject({ active: false, until: detectedAt + FIXED + GRACE });
         });
 
+        it.each([
+            ['a success', buildInactiveProfile({ membershipId: WAITING_ID })],
+            ['a PGCR not found', 'pgcrNotFound'],
+        ] as const)('ends the pause at once on a proper answer: %s', async (_name, answer) => {
+            answers[WAITING_ID] = answer;
+            const askedAt: number[] = [];
+            const bungie = globalThis.fetch;
+            vi.stubGlobal('fetch', (...request: Parameters<typeof fetch>) => {
+                askedAt.push(Date.now());
+                return bungie(...request);
+            });
+            await reachGrace();
+
+            // The stub answers in no time at all, so asked and answered are one moment.
+            expect(askedAt).toHaveLength(1);
+            expect(getBungieMaintenanceStatus()).toMatchObject({ active: false, until: askedAt[0] });
+        });
+
         it('is paused for a fresh five minutes by another maintenance answer, and maintenance never reads as over', async () => {
             answers[WAITING_ID] = 'maintenance';
-            // Every tenth of a second, since the gap this closes was only as long as one request.
+            // Bungie takes half a second to answer: that wait is when the site used to say
+            // maintenance was over. Read ten times a second so as not to step over it.
+            const answer = globalThis.fetch;
+            vi.stubGlobal('fetch', async (...request: Parameters<typeof fetch>) => {
+                await new Promise((resolve) => setTimeout(resolve, SECOND / 2));
+                return answer(...request);
+            });
             const readsOver: number[] = [];
             while (Date.now() < detectedAt + FIXED + 2 * SECOND) {
                 await vi.advanceTimersByTimeAsync(100);

@@ -29,7 +29,7 @@ export function getPauseRemainingMs(state: MaintenanceState): number {
     return Math.max(0, (state.bungieMaintenanceUntil || 0) - Date.now());
 }
 
-/** What is left of the fixed period. Only the workers' wait and its log lines ask this. */
+/** What is left of the fixed period. For the workers' wait and the Downtime Cleanup; everyone else asks for the pause. */
 export function getRequestsHeldMs(state: MaintenanceState): number {
     return Math.max(0, getPauseRemainingMs(state) - getMaintenanceGraceMs());
 }

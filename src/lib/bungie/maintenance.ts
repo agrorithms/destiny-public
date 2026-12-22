@@ -18,7 +18,7 @@ const QUIESCE_GRACE_MS = 3000;
 const CLEANUP_RETRY_WINDOW_MS = 30000;
 
 export interface BungieMaintenanceStatus {
-    /** A pause or its grace is in force. What everything but the workers' wait should read. */
+    /** A pause or its grace is in force. What everything but the workers' wait and the cleanup should read. */
     active: boolean;
     /** When the pause and its grace end, or when the last one ended. */
     until: number | null;
@@ -90,7 +90,9 @@ function isCleanupEligibleNow(): boolean {
     const state = readMaintenanceState();
     const eventId = getEventId(state.maintenanceEventStartedAt);
 
-    if (getPauseRemainingMs(state) === 0 || !eventId || !state.cleanupEligibleAt) {
+    // Only in the fixed period. In the grace the workers are calling Bungie, and a raid the scanner
+    // has asked for but can't store while the database is closed is lost for good.
+    if (getRequestsHeldMs(state) === 0 || !eventId || !state.cleanupEligibleAt) {
         return false;
     }
 

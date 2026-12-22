@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
+import { MAINTENANCE_STATUSES, maintenanceResponse } from '../helpers/bungie-maintenance';
 import { bungieEnvelope } from '../helpers/bungie-profile-builder';
 import { buildPGCR, NON_RAID_HASH, RAID_HASH } from '../helpers/pgcr-builder';
 import { seedRun } from '../helpers/seed';
@@ -93,10 +95,10 @@ function pgcrResponse(instanceId: bigint, activityHash: number): Response {
     return new Response(JSON.stringify(bungieEnvelope(pgcr)), { status: 200 });
 }
 
-/** A Bungie-level failure on an HTTP 200, the way request() throws a BungieAPIError. */
-function bungieError(ErrorCode: number, ErrorStatus: string): Response {
+/** A Bungie-level failure, on an HTTP 200 unless the test says otherwise. */
+function bungieError(ErrorCode: number, ErrorStatus: string, status = 200): Response {
     const body = bungieEnvelope(undefined, { ErrorCode, ErrorStatus, Message: 'Stubbed Bungie error' });
-    return new Response(JSON.stringify(body), { status: 200 });
+    return new Response(JSON.stringify(body), { status });
 }
 
 /** How many times the scanner has asked for an id, this request included. */
@@ -344,7 +346,7 @@ describe('a retry pass cut short', () => {
                     return pgcrResponse(id, RAID_HASH);
                 }
                 if (id === drewMaintenance && timesRequested(id) === 2) {
-                    return bungieError(5, 'SystemDisabled');
+                    return maintenanceResponse();
                 }
                 return undefined;
             }
@@ -681,7 +683,7 @@ describe('crossing an Id Hole', () => {
 
         it.each<[string, () => Response]>([
             ...ERROR_ANSWERS,
-            ['maintenance', () => bungieError(5, 'SystemDisabled')],
+            ['maintenance', () => maintenanceResponse()],
         ])('one %s batch', async (_name, answer) => {
             // Only the maintenance row pauses, and this keeps that pause short.
             vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', '1');
@@ -736,5 +738,81 @@ describe('crossing an Id Hole', () => {
             // Two empty before the stop, then three after it.
             expect(batchesBeforeCrossing()).toBe(5);
         });
+    });
+});
+
+// On 2026-11-19 Bungie answered maintenance for 54 minutes and the scanner asked at full rate
+// all the way through: 116,750 retries. The first such answer has to stop it.
+describe('Bungie maintenance', () => {
+    // Long enough to see that nothing is asked during it, on top of the loop's one-second checks.
+    const PAUSE_MS = 1500;
+    const drewMaintenance = start + BigInt(1);
+    const confirmed = start + BigInt(2);
+
+    beforeEach(() => {
+        vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', String(PAUSE_MS));
+        writeScannerPosition(start);
+    });
+
+    it.each(MAINTENANCE_STATUSES)('on HTTP %i pauses the scanner, which then asks for the same ids again', async (status) => {
+        const askedAt: number[] = [];
+        stubBungie(
+            () => true,
+            () => {
+                askedAt.push(Date.now());
+                return requested.length === 1 ? maintenanceResponse(status) : undefined;
+            }
+        );
+
+        await scanner.startScanner(SCANNER_CONFIG);
+        await vi.waitFor(() => expect(getBungieMaintenanceStatus().active).toBe(true), WAIT);
+        expect(requested).toEqual([drewMaintenance]);
+
+        await vi.waitFor(() => expect(requested.length).toBeGreaterThan(BATCH_SIZE), WAIT);
+
+        // The pause runs from the moment the answer was handled, just after it was asked for.
+        expect(askedAt[1] - askedAt[0]).toBeGreaterThanOrEqual(PAUSE_MS);
+        expect(requested.slice(1, 1 + BATCH_SIZE)).toEqual(idRange(drewMaintenance, BATCH_SIZE));
+    });
+
+    // The batch above is asked again because the position didn't move. If discovery moves it
+    // forward during the pause, the scanner never comes back to that batch, so an id that
+    // drew maintenance below a confirmed one survives only as a Missed Id.
+    it.each(MAINTENANCE_STATUSES)('on HTTP %i leaves an id below the last confirmed one as a Missed Id', async (status) => {
+        const jumpTo = start + BigInt(1000);
+        stubBungie(
+            (id) => id === confirmed,
+            (id) => (id === drewMaintenance && timesRequested(id) === 1 ? maintenanceResponse(status) : undefined)
+        );
+
+        // Two workers, so the confirmed id is already being asked for when maintenance arrives.
+        await scanner.startScanner({ ...SCANNER_CONFIG, workers: 2 });
+        await vi.waitFor(() => expect(getBungieMaintenanceStatus().active).toBe(true), WAIT);
+        writeScannerPosition(jumpTo);
+
+        // The first batch past the jump misses, which brings on a Retry Pass before the second.
+        await vi.waitFor(() => expect(timesRequested(jumpTo + BigInt(BATCH_SIZE))).toBeGreaterThanOrEqual(2), WAIT);
+
+        expect(timesRequested(drewMaintenance)).toBeGreaterThanOrEqual(2);
+        // Only through the queue: nothing else at or below the jump was asked again.
+        expect(requested.slice(2).filter((id) => id <= jumpTo && id !== drewMaintenance)).toEqual([]);
+    });
+
+    // A game-server throttle also arrives on a 503, and is not maintenance: the id is worth
+    // asking for again, and nothing pauses beyond the key.
+    it('still retries an id throttled by the game server on a 503', async () => {
+        vi.stubEnv('BUNGIE_GAME_SERVER_BACKOFF_SEC', '0');
+        stubBungie(
+            (id) => id === confirmed,
+            (id) => (id === drewMaintenance && timesRequested(id) === 1
+                ? bungieError(1672, 'DestinyThrottledByGameServer', 503)
+                : undefined)
+        );
+
+        await scanner.startScanner({ ...SCANNER_CONFIG, maxConsecutiveMisses: 3 });
+        await vi.waitFor(() => expect(requested.length).toBeGreaterThan(BATCH_SIZE), WAIT);
+
+        expect(requested[BATCH_SIZE]).toBe(drewMaintenance);
+        expect(getBungieMaintenanceStatus().active).toBe(false);
     });
 });

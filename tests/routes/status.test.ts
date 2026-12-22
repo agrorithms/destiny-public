@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/api/status/route';
+import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
+import { resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
 import { nowSec, seedRun } from '../helpers/seed';
 
@@ -34,11 +36,16 @@ function seedScannerRaid(lagSec: number): void {
 
 async function verdict() {
     const response = await GET();
-    return { http: response.status, body: await response.json() };
+    return {
+        http: response.status,
+        cacheControl: response.headers.get('Cache-Control'),
+        body: await response.json(),
+    };
 }
 
 beforeEach(() => {
     resetTestDb();
+    resetMaintenanceState();
     setState('heartbeat', 10);
     setState('session_heartbeat', 10);
 });
@@ -146,5 +153,113 @@ describe('crawl heartbeat (unchanged by Scanner Lag)', () => {
     it('is degraded when the crawl heartbeat is older than 5 minutes', async () => {
         setState('heartbeat', 400);
         expect((await verdict()).http).toBe(503);
+    });
+});
+
+/**
+ * An outage makes all three signals stale at once: no raids end, no poll completes, and the crawl
+ * loop waits. None of that is a fault, so a Maintenance Pause must read as maintenance while it
+ * lasts, and must not leave the site degraded the moment it ends. A worker that really hung still
+ * has to show, one threshold after the pause.
+ */
+describe('Bungie maintenance', () => {
+    const FIXED = 300;
+    const GRACE = 120;
+    const LONG_AGO = 5000;
+    const advance = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
+
+    beforeEach(() => {
+        vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', undefined);
+        vi.stubEnv('BUNGIE_MAINTENANCE_GRACE_MS', undefined);
+        vi.stubEnv('SESSION_HEARTBEAT_STALE_SEC', undefined);
+        vi.stubEnv('SCANNER_LAG_THRESHOLD_SEC', undefined);
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-22T17:00:00Z'));
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it.each([
+        ['the pause', 10],
+        ['its grace', FIXED + 10],
+    ])('reads maintenance, not degraded, during %s with every signal stale', async (_name, secondsIn) => {
+        setState('heartbeat', LONG_AGO);
+        setState('session_heartbeat', LONG_AGO);
+        seedScannerRaid(LONG_AGO);
+        recordBungieMaintenancePause('test');
+        advance(secondsIn);
+
+        const { http, cacheControl, body } = await verdict();
+        expect(http).toBe(200);
+        // A browser must not go on showing maintenance after the pause has ended.
+        expect(cacheControl).toContain('no-store');
+        expect(body).toMatchObject({
+            status: 'maintenance',
+            sessionHeartbeatStale: false,
+            scannerLagStale: false,
+            // The ages stay the real ones, for whoever is looking into the outage.
+            secondsSinceHeartbeat: LONG_AGO + secondsIn,
+            secondsSinceSessionHeartbeat: LONG_AGO + secondsIn,
+            secondsSinceScannerRaid: LONG_AGO + secondsIn,
+        });
+    });
+
+    /** Sets one signal to have been last seen `ageSec` ago. */
+    const signals = {
+        'crawl heartbeat': (ageSec: number) => setState('heartbeat', ageSec),
+        'session heartbeat': (ageSec: number) => setState('session_heartbeat', ageSec),
+        'Scanner Lag': seedScannerRaid,
+    };
+
+    describe.each([
+        ['crawl heartbeat', 300, null],
+        ['session heartbeat', 900, 'sessionHeartbeatStale'],
+        ['Scanner Lag', 900, 'scannerLagStale'],
+    ] as const)('after a pause, the %s', (stale, threshold, flag) => {
+        async function verdictAfterPauseEnd(secondsSinceEnd: number) {
+            recordBungieMaintenancePause('test');
+            advance(FIXED + GRACE + secondsSinceEnd);
+            for (const [name, seenAgo] of Object.entries(signals)) {
+                seenAgo(name === stale ? LONG_AGO : 10);
+            }
+            return verdict();
+        }
+
+        it(`is not degraded when the pause ended ${threshold}s ago`, async () => {
+            const { http, body } = await verdictAfterPauseEnd(threshold);
+            expect(http).toBe(200);
+            expect(body.status).toBe('ok');
+            if (flag) expect(body[flag]).toBe(false);
+        });
+
+        it('is degraded when the pause ended a second longer ago than that', async () => {
+            const { http, body } = await verdictAfterPauseEnd(threshold + 1);
+            expect(http).toBe(503);
+            expect(body.status).toBe('degraded');
+            if (flag) expect(body[flag]).toBe(true);
+        });
+    });
+
+    // A signal never seen has no age for the pause to shorten, so these read as they always have.
+    it('leaves a crawler that never started degraded after a pause', async () => {
+        testDb().prepare("DELETE FROM crawler_state WHERE key = 'heartbeat'").run();
+        recordBungieMaintenancePause('test');
+        advance(FIXED + GRACE + 10);
+        setState('session_heartbeat', 10);
+        expect((await verdict()).body.status).toBe('degraded');
+    });
+
+    it('leaves a missing session heartbeat and an unused scanner ok after a pause', async () => {
+        testDb().prepare("DELETE FROM crawler_state WHERE key = 'session_heartbeat'").run();
+        recordBungieMaintenancePause('test');
+        advance(FIXED + GRACE + LONG_AGO);
+        setState('heartbeat', 10);
+        expect((await verdict()).body).toMatchObject({
+            status: 'ok',
+            secondsSinceSessionHeartbeat: null,
+            secondsSinceScannerRaid: null,
+        });
     });
 });

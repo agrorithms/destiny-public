@@ -33,15 +33,12 @@ const stateFile = path.join(dataDir, 'maintenance-state.json');
 const leaseFile = path.join(dataDir, 'maintenance-cleanup.lease');
 const snapshotDir = path.join(dataDir, 'maintenance-snapshots');
 
-let stopWaiting = false;
-
 beforeEach(() => {
     // Each test starts as a Tracker that has never seen maintenance.
     fs.rmSync(stateFile, { force: true });
     fs.rmSync(leaseFile, { force: true });
     fs.rmSync(snapshotDir, { recursive: true, force: true });
     resetTestDb();
-    stopWaiting = false;
     // Whatever the shell running the suite has set, each test states its own knobs.
     vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_ENABLED', undefined);
     vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', undefined);
@@ -50,7 +47,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    stopWaiting = true;
+    // Also drops any worker still waiting: its next check is one of these timers.
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllEnvs();
@@ -69,7 +66,7 @@ async function meetMaintenance(): Promise<void> {
 /** Starts a worker's wait and reports whether it has returned. */
 function startWaiting(): { returned: () => boolean } {
     let returned = false;
-    void waitForBungieMaintenancePause('test', () => stopWaiting).then(() => { returned = true; });
+    void waitForBungieMaintenancePause('test').then(() => { returned = true; });
     return { returned: () => returned };
 }
 

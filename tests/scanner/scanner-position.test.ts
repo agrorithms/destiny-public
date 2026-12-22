@@ -298,6 +298,19 @@ describe('missed ids', () => {
         expect(readScannerPosition()).toBe(confirmed);
     });
 
+    // Asking again for an id Bungie already returned spends a request to learn nothing.
+    it('does not queue an id Bungie returned', async () => {
+        writeScannerPosition(start);
+        stubBungie((id) => id <= confirmed);
+
+        await scanner.startScanner(pauseAfterThreeMisses);
+        // The next forward batch comes after the first catch-up pause, and any retry in it.
+        await vi.waitFor(() => expect(requested).toContain(confirmed + BigInt(BATCH_SIZE)), WAIT);
+
+        expect(timesRequested(start + BigInt(1))).toBe(1);
+        expect(timesRequested(confirmed)).toBe(1);
+    });
+
     it('does not queue misses past the last id that exists', async () => {
         // The first id exists and the four after it don't, so the first catch-up pause
         // has only those four to queue. Queued, they would be asked for before the

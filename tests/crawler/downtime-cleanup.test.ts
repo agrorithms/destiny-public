@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getBungieClient } from '@/lib/bungie/client';
+import { BungieClient } from '@/lib/bungie/client';
 import {
     executeMaintenanceCleanup,
     getBungieMaintenanceStatus,
@@ -59,7 +59,9 @@ afterEach(() => {
 /** Asks Bungie for a profile, gets its maintenance answer, and pauses as each worker's catch does. */
 async function meetMaintenance(): Promise<void> {
     stubBungieProfiles({ [PLAYER_ID]: 'maintenance' });
-    const error = await getBungieClient().getProfile(3, PLAYER_ID, [100]).catch((e: unknown) => e);
+    // A client of its own: the shared one's rate limiter remembers the previous test's faked clock,
+    // and would wait on a timer nobody advances.
+    const error = await new BungieClient('test-key').getProfile(3, PLAYER_ID, [100]).catch((e: unknown) => e);
     expect(isBungieSystemDisabledError(error)).toBe(true);
     recordBungieMaintenancePause('test');
 }
@@ -122,6 +124,22 @@ describe('a Maintenance Pause with the cleanup switched on', () => {
         expect(wait.returned()).toBe(false);
         expect(seen).toEqual(['quiescing', 'succeeded']);
         expect(getDb().open).toBe(true);
+    });
+
+    it('is not started again when another maintenance answer renews the pause', async () => {
+        // The cleanup now finishes minutes before the pause does, and several workers meet
+        // maintenance in one outage, so a renewal after a finished cleanup is the usual case.
+        await meetMaintenance();
+        startWaiting();
+        await vi.advanceTimersByTimeAsync(70 * SECOND);
+        expect(cleanupStatus()).toBe('succeeded');
+        const { cleanupFinishedAt } = getBungieMaintenanceStatus();
+
+        await meetMaintenance();
+        expect(cleanupStatus()).toBe('succeeded');
+
+        await vi.advanceTimersByTimeAsync((PAUSE_SECONDS - 1) * SECOND);
+        expect(getBungieMaintenanceStatus()).toMatchObject({ active: true, cleanupStatus: 'succeeded', cleanupFinishedAt });
     });
 
     it('waits for an explicitly set delay instead of the default', async () => {

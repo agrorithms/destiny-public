@@ -19,7 +19,7 @@ export interface SystemStats {
     secondsSinceHeartbeat: number | null;
     secondsSinceSessionHeartbeat: number | null;
     sessionWatchdogTrips: number;
-    /** Scanner Lag: seconds since the newest scanner-stored raid ended; null when it has stored none. */
+    /** The plain age of the newest scanner-stored raid, null when there is none. For whether the scanner is behind, use `getScannerLag()`. */
     secondsSinceScannerRaid: number | null;
     bungieMaintenanceActive: boolean;
     bungieMaintenanceUntil: number | null;

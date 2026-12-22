@@ -10,9 +10,8 @@ import { getScannerLag } from '@/lib/scanner-lag';
 export async function GET() {
     try {
         const stats = getStatusStats();
-        // A Maintenance Pause stops all three signals without anything being wrong, so each is
-        // judged by its age since the end of the last one when that is later: zero while a pause
-        // is in force, grace included. The seconds in the body stay the real ages.
+        // A Maintenance Pause stops all three signals without anything being wrong, so none is
+        // judged by its plain age. The seconds in the body stay the real ages.
         const sinceSeen = (ageSeconds: number | null) =>
             getSecondsSinceOrPauseEnd(ageSeconds, stats.bungieMaintenanceUntil);
 

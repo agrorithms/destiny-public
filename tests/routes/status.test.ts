@@ -206,6 +206,15 @@ describe('Bungie maintenance', () => {
         });
     });
 
+    // The one stale signal a pause can't reset: it has no age to count from the end of one.
+    it('reads maintenance during a pause when the crawler has never started', async () => {
+        testDb().prepare("DELETE FROM crawler_state WHERE key = 'heartbeat'").run();
+        recordBungieMaintenancePause('test');
+        const { http, body } = await verdict();
+        expect(http).toBe(200);
+        expect(body.status).toBe('maintenance');
+    });
+
     /** Sets one signal to have been last seen `ageSec` ago. */
     const signals = {
         'crawl heartbeat': (ageSec: number) => setState('heartbeat', ageSec),

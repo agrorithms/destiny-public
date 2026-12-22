@@ -10,7 +10,8 @@ import {
 import { generateMaintenanceSnapshots } from '../maintenance/snapshots';
 
 const DEFAULT_MAINTENANCE_PAUSE_MS = 300000;
-const CLEANUP_DELAY_MS = 300000;
+// Shorter than the pause, so one maintenance answer is enough for the cleanup to become eligible.
+const CLEANUP_DELAY_MS = 60000;
 const CLEANUP_COOLDOWN_MS = 48 * 60 * 60 * 1000;
 const QUIESCE_GRACE_MS = 3000;
 const CLEANUP_RETRY_WINDOW_MS = 30000;

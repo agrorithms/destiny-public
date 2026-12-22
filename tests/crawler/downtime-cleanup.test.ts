@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getBungieClient } from '@/lib/bungie/client';
 import {
+    executeMaintenanceCleanup,
     getBungieMaintenanceStatus,
     isBungieSystemDisabledError,
     recordBungieMaintenancePause,
@@ -10,6 +11,7 @@ import {
 } from '@/lib/bungie/maintenance';
 import { getDb } from '@/lib/db';
 import { resetTestDb } from '../helpers/db';
+import { withDbQuiesced } from '../helpers/db-quiesce';
 import { stubBungieProfiles } from './bungie-stub';
 
 /**
@@ -28,6 +30,7 @@ const PAUSE_SECONDS = 300;
 
 const dataDir = path.dirname(process.env.RAID_TRACKER_DB_PATH!);
 const stateFile = path.join(dataDir, 'maintenance-state.json');
+const leaseFile = path.join(dataDir, 'maintenance-cleanup.lease');
 const snapshotDir = path.join(dataDir, 'maintenance-snapshots');
 
 let stopWaiting = false;
@@ -35,6 +38,7 @@ let stopWaiting = false;
 beforeEach(() => {
     // Each test starts as a Tracker that has never seen maintenance.
     fs.rmSync(stateFile, { force: true });
+    fs.rmSync(leaseFile, { force: true });
     fs.rmSync(snapshotDir, { recursive: true, force: true });
     resetTestDb();
     stopWaiting = false;
@@ -118,5 +122,44 @@ describe('a Maintenance Pause with the cleanup switched on', () => {
         expect(wait.returned()).toBe(false);
         expect(seen).toEqual(['quiescing', 'succeeded']);
         expect(getDb().open).toBe(true);
+    });
+
+    it('waits for an explicitly set delay instead of the default', async () => {
+        vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', '120000');
+        await meetMaintenance();
+        startWaiting();
+
+        await vi.advanceTimersByTimeAsync(119 * SECOND);
+        expect(cleanupStatus()).toBe('pending');
+
+        await vi.advanceTimersByTimeAsync(2 * SECOND);
+        expect(cleanupStatus()).toBe('quiescing');
+
+        // Let it finish: a cleanup abandoned here would leave its lease for the next test.
+        await vi.advanceTimersByTimeAsync(5 * SECOND);
+        expect(cleanupStatus()).toBe('succeeded');
+    });
+});
+
+describe('a cleanup run by hand with the switch unset', () => {
+    it('still runs: the switch governs pauses, not the operator', async () => {
+        // scripts/run-db-maintenance.ts calls this directly, and the first VACUUM on prod is
+        // meant to be done that way while the switch stays off.
+        const cleanup = executeMaintenanceCleanup('manual', 'manual-1');
+        await vi.advanceTimersByTimeAsync(5 * SECOND);
+
+        expect(await cleanup).toBe(true);
+        expect(cleanupStatus()).toBe('succeeded');
+        expect(getDb().open).toBe(true);
+    });
+
+    it('still gets the database from a waiting worker', async () => {
+        const db = getDb();
+
+        await withDbQuiesced(async () => {
+            startWaiting();
+            await vi.advanceTimersByTimeAsync(SECOND);
+            expect(db.open).toBe(false);
+        });
     });
 });

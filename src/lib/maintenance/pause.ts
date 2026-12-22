@@ -43,6 +43,17 @@ export function getRequestsHeldMs(state: MaintenanceState): number {
     return Math.max(0, getPauseRemainingMs(state) - getGraceMs());
 }
 
+/**
+ * The age of a Heartbeat or of the newest scanned raid for judging whether it is stale: counted
+ * from the end of the last pause when that is later, since nothing could be observed during it.
+ * Zero while a pause is in force. Null, for a signal that has never been seen, stays null.
+ */
+export function getSecondsSinceOrPauseEnd(ageSeconds: number | null, pauseUntil: number | null): number | null {
+    if (ageSeconds === null || pauseUntil === null) return ageSeconds;
+    const sincePauseEnd = Math.floor(Date.now() / 1000) - Math.floor(pauseUntil / 1000);
+    return Math.min(ageSeconds, Math.max(0, sincePauseEnd));
+}
+
 function isInGrace(state: MaintenanceState): boolean {
     return getPauseRemainingMs(state) > 0 && getRequestsHeldMs(state) === 0;
 }

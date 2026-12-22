@@ -27,12 +27,26 @@ function getGameServerBackoffSec(): number {
 export class BungieAPIError extends Error {
     public errorCode: number;
     public errorStatus: string;
+    /** The HTTP status the error arrived on. Bungie sends the same error on more than one. */
+    public httpStatus?: number;
 
-    constructor(errorCode: number, errorStatus: string, message: string) {
+    constructor(errorCode: number, errorStatus: string, message: string, httpStatus?: number) {
         super(message);
         this.name = 'BungieAPIError';
         this.errorCode = errorCode;
         this.errorStatus = errorStatus;
+        this.httpStatus = httpStatus;
+    }
+}
+
+/** The Bungie error in a non-2xx body, or null for anything else, such as a Cloudflare HTML page. */
+function parseBungieError(text: string): Partial<BungieResponse<unknown>> & { ErrorCode: number } | null {
+    try {
+        const body = JSON.parse(text) as Partial<BungieResponse<unknown>> | null;
+        const errorCode = body?.ErrorCode;
+        return typeof errorCode === 'number' && errorCode !== 1 ? { ...body, ErrorCode: errorCode } : null;
+    } catch {
+        return null;
     }
 }
 
@@ -107,25 +121,29 @@ export class BungieClient {
 
         if (!response.ok) {
             const text = await response.text();
+            const bungieError = parseBungieError(text);
 
             if (response.status === 429) {
                 const retryAfter = parseInt(response.headers.get('Retry-After') || '', 10);
                 const pauseSec = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 5;
                 this.pauseKey('throttled429', pauseSec, `⚠️ HTTP 429 from Bungie — pausing key for ${pauseSec}s`);
-            } else {
-                // Bungie error bodies are JSON even on 5xx; Cloudflare pages are not.
-                try {
-                    const body = JSON.parse(text) as Partial<BungieResponse<unknown>>;
-                    if (body.ErrorCode === 1672) {
-                        const pauseSec = Math.max(body.ThrottleSeconds || 0, getGameServerBackoffSec());
-                        this.pauseKey('throttled1672', pauseSec, `⚠️ Game server throttle (1672) — pausing key for ${pauseSec}s`);
-                    }
-                } catch {
-                    // Non-JSON body (e.g. Cloudflare HTML) — nothing to inspect.
-                }
+            } else if (bungieError?.ErrorCode === 1672) {
+                const pauseSec = Math.max(bungieError.ThrottleSeconds || 0, getGameServerBackoffSec());
+                this.pauseKey('throttled1672', pauseSec, `⚠️ Game server throttle (1672) — pausing key for ${pauseSec}s`);
             }
 
-            throw new Error(`Bungie API error ${response.status}: ${text}`);
+            // Callers match on this text: the scanner retries on "503" in it, and the privacy
+            // checks fall back to finding "ErrorCode":1665 in it.
+            const message = `Bungie API error ${response.status}: ${text}`;
+            if (bungieError) {
+                throw new BungieAPIError(
+                    bungieError.ErrorCode,
+                    bungieError.ErrorStatus ?? '',
+                    message,
+                    response.status
+                );
+            }
+            throw new Error(message);
         }
 
         const data: BungieResponse<T> = await response.json();
@@ -145,7 +163,8 @@ export class BungieClient {
             throw new BungieAPIError(
                 data.ErrorCode,
                 data.ErrorStatus,
-                data.Message
+                data.Message,
+                response.status
             );
         }
 

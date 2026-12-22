@@ -43,7 +43,7 @@ Port and build-lock hygiene is enforced by hooks in `.claude/hooks/` — a dev s
 
 Every `git commit` you make passes a gate (`.claude/hooks/guard-commit.sh`, about 30s): lint, tsc for the app and for `scripts/`, and vitest. A red-first TDD commit is spelled `WIP #NNN: red — <what>` and skips vitest only. A tree whose only changes are `*.md` skips the gate. It does not build: `npm run build` belongs to whoever needs `.next`, because `e2e:nobuild` reuses it.
 
-**Worktrees (not in use yet).** `.claude/` is committed and every hook resolves paths from the checkout it runs in, so the config works in any worktree. Two things don't carry over: `docs/handoffs/` is gitignored, so a ticket's `/ship-ticket` state file exists only in the worktree that started it (resume it there); and `npm run e2e` always serves on port 3100, so run it in one worktree at a time. Vitest is already safe in parallel: every test file gets its own temp database.
+**Worktrees (not in use yet).** `.claude/` is committed and every hook resolves paths from the checkout it runs in, so the config works in any worktree. Two things don't carry over: `docs/handoffs/`, `docs/tickets/` and `docs/progress/private/` are gitignored, so handoff docs, local tickets and their progress files exist only in the worktree that has them (resume a local ticket there); and `npm run e2e` always serves on port 3100, so run it in one worktree at a time. Vitest is already safe in parallel: every test file gets its own temp database.
 
 ## Commands
 
@@ -102,7 +102,7 @@ Application code was not changed to make anything testable — if a test seems t
 
 ### Shipping a ticket
 
-`/ship-ticket #NNN [implementer=<model>] [simplifier=<model>] [reviewer=<model>] [fixer=<model>]` delivers one `ready-for-agent` ticket, a GitHub issue or a gitignored local file under `docs/tickets/` (a local ticket is never looked up, commented on or referenced on GitHub) (implement → simplify → review → fix → handoff) with decision stops, checkpointed in `docs/handoffs/NNN-state.json`. Run it again after a usage limit or `/clear` to resume. `.claude/skills/ship-ticket/SKILL.md` is the protocol.
+`/ship-ticket #NNN [path=light|full] [implementer=<model>] [simplifier=<model>] [reviewer=<model>] [fixer=<model>]` delivers one `ready-for-agent` ticket, a GitHub issue or a gitignored local file under `docs/tickets/` (a local ticket is never looked up, commented on or referenced on GitHub). Small, low-risk tickets take the light path (implement → review → fix → PR); the rest take the full path, which adds agents and a simplify pass. Resume state lives in the ticket's progress file: run it again after a usage limit or `/clear`. `.claude/skills/ship-ticket/SKILL.md` is the protocol.
 
 ### Issue tracker
 

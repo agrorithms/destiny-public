@@ -23,7 +23,7 @@ in order: fewer total tokens, a smaller main session, fewer interruptions, less 
 - [x] Deleted: `state.md`, `report.sh`, `.claude/hooks/ship-state.sh`, `.claude/hooks/stop-ship-state.sh`
 - [x] `.claude/settings.json`: the state-check Stop hook removed
 - [x] `.claude/hooks/test-hooks.sh`: sections J–J3 removed with what they tested; runs from any checkout
-- [ ] `CLAUDE.md`: wording proposed to the user
+- [x] `CLAUDE.md`: the ticket and worktree paragraphs, wording approved by the user
 
 ## Before merging
 

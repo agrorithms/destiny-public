@@ -1,0 +1,74 @@
+import { readMaintenanceState, writeMaintenanceState, type MaintenanceState } from './state';
+
+/**
+ * How long a Maintenance Pause lasts. It has two parts: a fixed period in which nothing calls
+ * Bungie, then a grace in which the workers ask again while everyone else still reads maintenance.
+ *
+ * `bungieMaintenanceUntil` is the end of both, and stays in the state file as the end of the last
+ * pause. It is written when maintenance is answered, so the grace runs out on time even if no
+ * process is left to notice.
+ *
+ * Imports nothing of the Bungie client's, which needs this file.
+ */
+
+// Longer than a request can take to time out, so the first real answer lands inside it.
+const DEFAULT_GRACE_MS = 120000;
+const STATE_CACHE_MS = 1000;
+
+let cached: { state: MaintenanceState; readAt: number } | null = null;
+
+export function getMaintenanceGraceMs(): number {
+    const configured = Number.parseInt(process.env.BUNGIE_MAINTENANCE_GRACE_MS || '', 10);
+    return Number.isFinite(configured) && configured >= 0
+        ? configured
+        : DEFAULT_GRACE_MS;
+}
+
+/** What is left of the pause, grace included. Above zero, maintenance is active. */
+export function getPauseRemainingMs(state: MaintenanceState): number {
+    return Math.max(0, (state.bungieMaintenanceUntil || 0) - Date.now());
+}
+
+/** What is left of the fixed period. Only the workers' wait and its log lines ask this. */
+export function getRequestsHeldMs(state: MaintenanceState): number {
+    return Math.max(0, getPauseRemainingMs(state) - getMaintenanceGraceMs());
+}
+
+function isInGrace(state: MaintenanceState): boolean {
+    return getPauseRemainingMs(state) > 0 && getRequestsHeldMs(state) === 0;
+}
+
+function readFresh(): MaintenanceState {
+    const state = readMaintenanceState();
+    cached = { state, readAt: Date.now() };
+    return state;
+}
+
+/** Absolute, so a clock set back can't keep an old read alive. */
+function readCached(): MaintenanceState {
+    return cached && Math.abs(Date.now() - cached.readAt) < STATE_CACHE_MS ? cached.state : readFresh();
+}
+
+/**
+ * Bungie answered with something other than maintenance: if the pause is in its grace, it ends
+ * now. In the fixed period such an answer is to a request already on its way when maintenance was
+ * met, and says nothing about whether Bungie is back.
+ *
+ * Called for every proper answer, so it reads the file at most once a second and writes only to
+ * end a grace. It never throws: the caller has a good answer in hand.
+ */
+export function endGraceOnProperAnswer(): void {
+    try {
+        if (!isInGrace(readCached())) return;
+
+        // Another process may have renewed or ended the pause within the last second.
+        const state = readFresh();
+        if (!isInGrace(state)) return;
+
+        writeMaintenanceState({ ...state, bungieMaintenanceUntil: Date.now() });
+        cached = null;
+        console.log('[BUNGIE] Bungie is answering again. Maintenance pause over.');
+    } catch (error) {
+        console.error('[BUNGIE] Could not record the end of the maintenance pause:', error);
+    }
+}

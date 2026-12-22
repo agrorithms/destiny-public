@@ -1,5 +1,6 @@
 import { RateLimiter } from '../utils/rate-limiter';
 import { BungieEndpoints } from './endpoints';
+import { endGraceOnProperAnswer } from '../maintenance/pause';
 import type {
     BungieResponse,
     DestinyProfileResponse,
@@ -49,6 +50,17 @@ function parseBungieError(text: string): BungieErrorBody | null {
         return typeof body?.ErrorCode === 'number' && body.ErrorCode !== 1 ? body : null;
     } catch {
         return null;
+    }
+}
+
+/**
+ * Any answer of Bungie's own but maintenance means it is back, which ends a Maintenance Pause's
+ * grace. A body with no ErrorCode isn't Bungie's own. Maintenance itself is left to the caller,
+ * which records the pause (bungie/maintenance.ts).
+ */
+function noteAnswer(body: Partial<BungieResponse<unknown>> | null): void {
+    if (typeof body?.ErrorCode === 'number' && body.ErrorStatus !== 'SystemDisabled') {
+        endGraceOnProperAnswer();
     }
 }
 
@@ -124,6 +136,7 @@ export class BungieClient {
         if (!response.ok) {
             const text = await response.text();
             const bungieError = parseBungieError(text);
+            noteAnswer(bungieError);
 
             if (response.status === 429) {
                 const retryAfter = parseInt(response.headers.get('Retry-After') || '', 10);
@@ -150,6 +163,7 @@ export class BungieClient {
         }
 
         const data: BungieResponse<T> = await response.json();
+        noteAnswer(data);
 
         // Bungie-level throttling applies to the whole key, not just this
         // request — pause the shared limiter and fail fast; the ErrorCode

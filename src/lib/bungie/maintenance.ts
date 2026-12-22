@@ -8,6 +8,7 @@ import {
     updateMaintenanceState,
 } from '../maintenance/state';
 import { generateMaintenanceSnapshots } from '../maintenance/snapshots';
+import { getMaintenanceGraceMs, getPauseRemainingMs, getRequestsHeldMs } from '../maintenance/pause';
 
 const DEFAULT_MAINTENANCE_PAUSE_MS = 300000;
 // Shorter than the pause, so one maintenance answer is enough for the cleanup to become eligible.
@@ -17,9 +18,13 @@ const QUIESCE_GRACE_MS = 3000;
 const CLEANUP_RETRY_WINDOW_MS = 30000;
 
 export interface BungieMaintenanceStatus {
+    /** A pause or its grace is in force. What everything but the workers' wait should read. */
     active: boolean;
+    /** When the pause and its grace end, or when the last one ended. */
     until: number | null;
     remainingMs: number;
+    /** How much longer the workers may not call Bungie. Zero in the grace, when they ask again. */
+    requestsHeldMs: number;
     isVacuuming: boolean;
     dbQuiesceActive: boolean;
     cleanupStatus: MaintenanceCleanupStatus;
@@ -84,10 +89,8 @@ function isCleanupCooldownSatisfied(lastCompletedAt: number | null): boolean {
 function isCleanupEligibleNow(): boolean {
     const state = readMaintenanceState();
     const eventId = getEventId(state.maintenanceEventStartedAt);
-    const remainingMs = Math.max(0, (state.bungieMaintenanceUntil || 0) - Date.now());
-    const active = remainingMs > 0;
 
-    if (!active || !eventId || !state.cleanupEligibleAt) {
+    if (getPauseRemainingMs(state) === 0 || !eventId || !state.cleanupEligibleAt) {
         return false;
     }
 
@@ -274,12 +277,13 @@ export function isBungieSystemDisabledError(error: unknown): boolean {
 
 export function getBungieMaintenanceStatus(): BungieMaintenanceStatus {
     const state = readMaintenanceState();
-    const remainingMs = Math.max(0, (state.bungieMaintenanceUntil || 0) - Date.now());
+    const remainingMs = getPauseRemainingMs(state);
 
     return {
         active: remainingMs > 0,
         until: state.bungieMaintenanceUntil,
         remainingMs,
+        requestsHeldMs: getRequestsHeldMs(state),
         isVacuuming: state.isVacuuming,
         dbQuiesceActive: state.dbQuiesceActive,
         cleanupStatus: state.cleanupStatus,
@@ -292,11 +296,11 @@ export function getBungieMaintenanceStatus(): BungieMaintenanceStatus {
 
 export function recordBungieMaintenancePause(source: string): BungieMaintenanceStatus {
     const now = Date.now();
-    const proposedUntil = now + getMaintenancePauseMs();
+    const proposedUntil = now + getMaintenancePauseMs() + getMaintenanceGraceMs();
 
     const next = updateMaintenanceState((current) => {
-        const remainingMs = Math.max(0, (current.bungieMaintenanceUntil || 0) - now);
-        const currentlyActive = remainingMs > 0;
+        // An answer in the grace renews this pause: same event, so no second cleanup.
+        const currentlyActive = getPauseRemainingMs(current) > 0;
         const eventStartedAt = currentlyActive
             ? current.maintenanceEventStartedAt || now
             : now;
@@ -318,8 +322,8 @@ export function recordBungieMaintenancePause(source: string): BungieMaintenanceS
         };
     });
 
-    const remainingSeconds = Math.ceil(Math.max(0, (next.bungieMaintenanceUntil || now) - now) / 1000);
-    console.warn(`[BUNGIE] API maintenance detected by ${source}. Pausing Bungie work for ${remainingSeconds}s.`);
+    const heldSeconds = Math.ceil(getRequestsHeldMs(next) / 1000);
+    console.warn(`[BUNGIE] API maintenance detected by ${source}. Pausing Bungie work for ${heldSeconds}s.`);
 
     return getBungieMaintenanceStatus();
 }
@@ -335,7 +339,8 @@ export async function waitForBungieMaintenancePause(
         await maybeRunDowntimeCleanup(source, shouldStop);
 
         const status = getBungieMaintenanceStatus();
-        if (!status.active && !status.dbQuiesceActive && !status.isVacuuming) {
+        // Not `active`: that also covers the grace, which ends only once somebody asks Bungie.
+        if (status.requestsHeldMs === 0 && !status.dbQuiesceActive && !status.isVacuuming) {
             return waited;
         }
 
@@ -345,7 +350,7 @@ export async function waitForBungieMaintenancePause(
                 ? 'DB maintenance quiesce'
                 : status.isVacuuming
                     ? 'DB maintenance vacuum'
-                : `${(status.remainingMs / 1000).toFixed(1)}s of Bungie maintenance pause`;
+                : `${(status.requestsHeldMs / 1000).toFixed(1)}s of Bungie maintenance pause`;
             console.log(`[BUNGIE] ${source} waiting for ${reason}.`);
             logged = true;
         }

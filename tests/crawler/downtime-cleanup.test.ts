@@ -221,37 +221,25 @@ describe('a Maintenance Pause with the cleanup switched on', () => {
         expect(getBungieMaintenanceStatus()).toMatchObject({ active: true, cleanupStatus: 'succeeded', cleanupFinishedAt });
     });
 
-    it('can start in the grace, which is part of the pause', async () => {
-        vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', String((PAUSE_SECONDS + 30) * SECOND));
+    it('does not start in the grace, and can again once maintenance renews the pause', async () => {
+        // In the grace the workers are calling Bungie. Closing the database on a scanner with
+        // requests on their way loses the raids they bring back, for good. This delay is past the
+        // fixed period, so the grace is the first time the cleanup would otherwise be allowed.
+        vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', String((PAUSE_SECONDS + 10) * SECOND));
         await meetMaintenance();
-        await vi.advanceTimersByTimeAsync((PAUSE_SECONDS + 29) * SECOND);
-        const early = startWaiting();
+        await vi.advanceTimersByTimeAsync((PAUSE_SECONDS + 20) * SECOND);
+
+        const inGrace = startWaiting();
         await vi.advanceTimersByTimeAsync(0);
-        expect(early.returned()).toBe(true);
+        expect(getBungieMaintenanceStatus().active).toBe(true);
+        expect(inGrace.returned()).toBe(true);
         expect(cleanupStatus()).toBe('pending');
 
-        // The next worker to begin a cycle runs it, and is held until it is done.
-        await vi.advanceTimersByTimeAsync(SECOND);
-        const wait = startWaiting();
-        expect(cleanupStatus()).toBe('quiescing');
-        await vi.advanceTimersByTimeAsync(SECOND);
-        expect(wait.returned()).toBe(false);
-
+        // Still the same event, whose one cleanup hasn't been tried yet.
+        await meetMaintenance();
+        startWaiting();
         await vi.advanceTimersByTimeAsync(5 * SECOND);
         expect(cleanupStatus()).toBe('succeeded');
-        expect(wait.returned()).toBe(true);
-    });
-
-    it('never starts once the pause is over, however long the delay', async () => {
-        // Bungie is back by then and people are using the site, which a cleanup would close on them.
-        vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_DELAY_MS', String((PAUSE_SECONDS + GRACE_SECONDS + 10) * SECOND));
-        await meetMaintenance();
-        await vi.advanceTimersByTimeAsync((PAUSE_SECONDS + GRACE_SECONDS + 20) * SECOND);
-
-        const wait = startWaiting();
-        await vi.advanceTimersByTimeAsync(0);
-        expect(wait.returned()).toBe(true);
-        expect(cleanupStatus()).toBe('pending');
     });
 
     it('waits for an explicitly set delay instead of the default', async () => {

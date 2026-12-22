@@ -86,8 +86,9 @@ describe('getStatusStats().secondsSinceScannerRaid', () => {
 });
 
 /**
- * The one reading of "is the scanner behind" that `/api/status` and the crawler share. No raids end
- * during a Maintenance Pause, so without the pause it would call every outage a stopped scanner.
+ * The one reading of "is the scanner behind". `/api/status` uses it today, and the History Crawl
+ * switch (ADR 0011, not built yet) will use the same one. No raids end during a Maintenance Pause,
+ * so without the pause it would call every outage a stopped scanner.
  */
 describe('getScannerLag', () => {
     const FIXED = 300;
@@ -137,8 +138,8 @@ describe('getScannerLag', () => {
         expect(getScannerLag().seconds).toBe(40);
     });
 
-    // The crawler treats "never stored a raid" as behind and /api/status doesn't, so a pause must
-    // not turn it into a number.
+    // /api/status doesn't treat "never stored a raid" as behind, and the History Crawl switch will,
+    // so a pause must not turn it into a number.
     it('is null when the scanner has stored nothing, pause or not', () => {
         expect(getScannerLag()).toMatchObject({ seconds: null, overThreshold: false });
         recordBungieMaintenancePause('test');

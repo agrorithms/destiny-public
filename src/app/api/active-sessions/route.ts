@@ -97,18 +97,18 @@ export async function GET(request: NextRequest) {
         ));
     }
 
-    // Polling stops for a Maintenance Pause, so the stored sessions are frozen, not live. The rows
-    // stay for the first poll after it to re-check. A quiesce is left to the catch below: its
-    // message wins, because the closed database is what limits the site then.
-    const maintenance = getBungieMaintenanceStatus();
-    if (maintenance.active && !maintenance.dbQuiesceActive) {
-        return maintenanceResponse(
-            raidKey,
-            "Bungie's API is down for maintenance, so live fireteams can't be checked. They'll be listed here again once it's back."
-        );
-    }
-
     try {
+        // Polling stops for a Maintenance Pause, so the stored sessions are frozen, not live. The rows
+        // stay for the first poll after it to re-check. A quiesce is left to the catch below: its
+        // message wins, because the closed database is what limits the site then.
+        const maintenance = getBungieMaintenanceStatus();
+        if (maintenance.active && !maintenance.dbQuiesceActive) {
+            return maintenanceResponse(
+                raidKey,
+                "Bungie's API is down for maintenance, so live fireteams can't be checked. They'll be listed here again once it's back."
+            );
+        }
+
         // Dedupe into fireteams FIRST, then enrich only the survivors. Enriching before dedupe
         // meant looking up names for ~6000 membership ids to render ~250 cards, and pushed the
         // IN(...) clause toward SQLite's bind-parameter ceiling.

@@ -21,7 +21,8 @@ interface LiveStatsCounts {
 // s-maxage only helps behind a CDN configured to cache /api/*; this in-process memo
 // caps DB cost per worker no matter how many tabs poll. Error paths stay uncached.
 // The maintenance flags stay out of it: they cost one small file read, and kept here they
-// would hold the site-wide banner back at the start of maintenance and leave it up after.
+// would add up to 15s to the edge cache's own delay before the site-wide banner starts, and
+// leave it up as long after.
 const CACHE_TTL_MS = 15_000;
 let cached: { data: LiveStatsCounts; expiresAt: number } | null = null;
 

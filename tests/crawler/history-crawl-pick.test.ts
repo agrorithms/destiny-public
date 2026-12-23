@@ -181,6 +181,14 @@ describe('queued players', () => {
         // The verify skill tells people to look for this line.
         expect(log).toHaveBeenCalledWith(expect.stringContaining('Draining 2 players from crawl_queue'));
     });
+
+    it('leave the queue once asked about, so the next cycle does not ask again', async () => {
+        seedPlayer(A);
+        requestHistoryCrawl(A, 3);
+
+        await runCycles(2);
+        expect(askedFor()).toEqual([A]);
+    });
 });
 
 describe('a cycle with nobody to ask about', () => {

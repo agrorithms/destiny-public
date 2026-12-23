@@ -10,6 +10,14 @@ const eslintConfig = defineConfig([
       '@typescript-eslint/no-explicit-any': 'warn',
     },
   },
+  {
+    // New in eslint-plugin-react-hooks 7.1 (came with Next 16.5.3). Flags 9 existing
+    // effects; a warning until they are reworked in their own PR.
+    files: ['**/*.{ts,tsx}'],
+    rules: {
+      'react-hooks/set-state-in-effect': 'warn',
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

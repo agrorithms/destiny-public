@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # The scanner is the primary PGCR source; the History Crawl is a backstop switched on by Scanner Lag

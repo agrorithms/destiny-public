@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/api/live-stats/route';
 import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
 import { resetMaintenanceState } from '../helpers/bungie-maintenance';
@@ -53,5 +53,21 @@ describe('GET /api/live-stats maintenance flags', () => {
             expect(cacheControl).toBe('no-store');
         });
         expect((await stats()).body.dbQuiesceActive).toBe(false);
+    });
+
+    // Past the 15 seconds there are no counts to answer with, and none can be read.
+    it('still reports a Downtime Cleanup once the kept counts have expired', async () => {
+        await stats();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            vi.setSystemTime(Date.now() + 16_000);
+            await withDbQuiesced(async () => {
+                const { body, cacheControl } = await stats();
+                expect(body).toMatchObject({ bungieMaintenanceActive: false, dbQuiesceActive: true, maintenance: true });
+                expect(cacheControl).toBe('no-store');
+            });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

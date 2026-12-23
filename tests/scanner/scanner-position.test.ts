@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
-import { MAINTENANCE_STATUSES, maintenanceResponse } from '../helpers/bungie-maintenance';
-import { bungieEnvelope } from '../helpers/bungie-profile-builder';
+import { MAINTENANCE_STATUSES, maintenanceResponse, resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { bungieEnvelope, bungieError } from '../helpers/bungie-profile-builder';
 import { buildPGCR, NON_RAID_HASH, RAID_HASH } from '../helpers/pgcr-builder';
 import { seedRun } from '../helpers/seed';
 
@@ -93,12 +93,6 @@ function stubBungie(
 function pgcrResponse(instanceId: bigint, activityHash: number): Response {
     const pgcr = buildPGCR({ instanceId: instanceId.toString(), activityHash });
     return new Response(JSON.stringify(bungieEnvelope(pgcr)), { status: 200 });
-}
-
-/** A Bungie-level failure, on an HTTP 200 unless the test says otherwise. */
-function bungieError(ErrorCode: number, ErrorStatus: string, status = 200): Response {
-    const body = bungieEnvelope(undefined, { ErrorCode, ErrorStatus, Message: 'Stubbed Bungie error' });
-    return new Response(JSON.stringify(body), { status });
 }
 
 /** How many times the scanner has asked for an id, this request included. */
@@ -764,7 +758,9 @@ describe('Bungie maintenance', () => {
     const confirmed = start + BigInt(2);
 
     beforeEach(() => {
+        resetMaintenanceState();
         vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', String(PAUSE_MS));
+        vi.stubEnv('BUNGIE_MAINTENANCE_GRACE_MS', undefined);
         writeScannerPosition(start);
     });
 
@@ -787,6 +783,27 @@ describe('Bungie maintenance', () => {
         // The pause runs from the moment the answer was handled, just after it was asked for.
         expect(askedAt[1] - askedAt[0]).toBeGreaterThanOrEqual(PAUSE_MS);
         expect(requested.slice(1, 1 + BATCH_SIZE)).toEqual(idRange(drewMaintenance, BATCH_SIZE));
+    });
+
+    // At the Leading Edge "not found" is most of what the scanner hears, and it is Bungie answering
+    // properly. The grace lasts two minutes by itself, so only that answer can end it this soon.
+    it('ends the pause on a PGCR not found once it may ask again', async () => {
+        const askedAt: number[] = [];
+        stubBungie(
+            () => false,
+            () => {
+                askedAt.push(Date.now());
+                return requested.length === 1 ? maintenanceResponse() : undefined;
+            }
+        );
+
+        await scanner.startScanner(SCANNER_CONFIG);
+        await vi.waitFor(() => expect(requested.length).toBeGreaterThan(1), WAIT);
+        await vi.waitFor(() => expect(getBungieMaintenanceStatus().active).toBe(false), WAIT);
+
+        const { until } = getBungieMaintenanceStatus();
+        expect(until).toBeGreaterThanOrEqual(askedAt[1]);
+        expect(until! - askedAt[1]).toBeLessThan(PAUSE_MS);
     });
 
     // The batch above is asked again because the position didn't move. If discovery moves it

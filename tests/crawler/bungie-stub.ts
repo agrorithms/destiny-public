@@ -1,17 +1,19 @@
 import { vi } from 'vitest';
 import type { DestinyProfileResponse } from '@/lib/bungie/types';
 import { maintenanceResponse } from '../helpers/bungie-maintenance';
-import { bungieEnvelope } from '../helpers/bungie-profile-builder';
+import { bungieEnvelope, bungieError } from '../helpers/bungie-profile-builder';
 
 /**
  * Bungie's answer for one membership id, as the crawler's GetProfile call sees it.
  *  - a profile: ErrorCode 1 with that Response;
  *  - `rejected`: ErrorCode 1601 DestinyAccountNotFound, what Bungie sends for an id it doesn't know;
+ *  - `pgcrNotFound`: ErrorCode 1653 DestinyPGCRNotFound. Bungie sends it for a PGCR, not a profile:
+ *    it stands for any proper answer that isn't a success, which the client reads alike on every call;
  *  - `timeout`: the fetch rejects, as AbortSignal.timeout does — no signal at all;
  *  - `maintenance`: ErrorCode 5 SystemDisabled, Bungie's whole API down for maintenance, on the
  *    HTTP status `maintenanceStatus` gives: 503 by default, as Bungie sends it.
  */
-export type BungieAnswer = DestinyProfileResponse | 'rejected' | 'timeout' | 'maintenance';
+export type BungieAnswer = DestinyProfileResponse | 'rejected' | 'pgcrNotFound' | 'timeout' | 'maintenance';
 
 export interface ProfileCall {
     membershipType: string;
@@ -42,10 +44,9 @@ export function stubBungieProfiles(
         if (answer === undefined) throw new Error(`No stubbed Bungie answer for ${membershipId}`);
         if (answer === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
         if (answer === 'maintenance') return maintenanceResponse(maintenanceStatus);
-        const body = answer === 'rejected'
-            ? bungieEnvelope(null, { ErrorCode: 1601, ErrorStatus: 'DestinyAccountNotFound', Message: 'Not found' })
-            : bungieEnvelope(answer);
-        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        if (answer === 'rejected') return bungieError(1601, 'DestinyAccountNotFound');
+        if (answer === 'pgcrNotFound') return bungieError(1653, 'DestinyPGCRNotFound');
+        return new Response(JSON.stringify(bungieEnvelope(answer)), { status: 200, headers: { 'Content-Type': 'application/json' } });
     });
     return calls;
 }

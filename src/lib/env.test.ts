@@ -28,6 +28,12 @@ describe.each([
         expect(read(NAME, 5000)).toBe(5000);
     });
 
+    it('reads one, the smallest value it accepts', () => {
+        vi.stubEnv(NAME, '1');
+
+        expect(read(NAME, 5000)).toBe(1);
+    });
+
     it('falls back on zero, a negative number and text', () => {
         for (const value of ['0', '-3', 'many']) {
             vi.stubEnv(NAME, value);
@@ -39,6 +45,30 @@ describe.each([
         vi.stubEnv(NAME, '12abc');
 
         expect(read(NAME, 5000)).toBe(12);
+    });
+});
+
+/**
+ * Some knobs mean something at 0: `BUNGIE_MAINTENANCE_GRACE_MS=0` turns the grace off, where
+ * falling back to its default would keep it on.
+ */
+describe.each([
+    ['envCount', envCount],
+    ['envMs', envMs],
+])('%s with a minimum of its own', (_name, read) => {
+    it('reads the minimum itself, and falls back below it', () => {
+        vi.stubEnv(NAME, '0');
+        expect(read(NAME, 5000, 0)).toBe(0);
+        vi.stubEnv(NAME, '-1');
+        expect(read(NAME, 5000, 0)).toBe(5000);
+    });
+
+    it('still falls back when the variable is unset, empty or text', () => {
+        expect(read(NAME, 5000, 0)).toBe(5000);
+        for (const value of ['', 'many']) {
+            vi.stubEnv(NAME, value);
+            expect(read(NAME, 5000, 0), value).toBe(5000);
+        }
     });
 });
 

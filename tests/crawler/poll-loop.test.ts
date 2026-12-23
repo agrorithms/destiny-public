@@ -5,7 +5,7 @@ import { claimSessionPollRequests, requestSessionPoll } from '@/lib/db/queries';
 import { resetTestDb, testDb } from '../helpers/db';
 import { MAINTENANCE_STATUSES, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { buildActiveProfile, buildInactiveProfile } from '../helpers/bungie-profile-builder';
-import { askedAbout, stubBungieProfiles } from './bungie-stub';
+import { askedAbout, stubBungieProfiles, type BungieAnswer } from './bungie-stub';
 
 /**
  * Poll requests are handled inside the active-session loop's existing guards (ADR 0005), not
@@ -66,6 +66,7 @@ describe('the active-session loop when Bungie answers maintenance', () => {
         resetMaintenanceState();
         resetTestDb();
         vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', undefined);
+        vi.stubEnv('BUNGIE_MAINTENANCE_GRACE_MS', undefined);
         vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_ENABLED', undefined);
         // Date as well: the pause ends at a clock time, not after a count of timers.
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
@@ -102,5 +103,94 @@ describe('the active-session loop when Bungie answers maintenance', () => {
         expect(getBungieMaintenanceStatus().active).toBe(false);
         expect(askedAbout(calls)).toEqual([REQUESTED_ID, WAITING_ID]);
         expect(sessionHeartbeat()).toBeDefined();
+    });
+
+    describe('once the fixed five minutes are over', () => {
+        const FIXED = 300 * SECOND;
+        const GRACE = 120 * SECOND;
+        let answers: Record<string, BungieAnswer>;
+        let calls: ReturnType<typeof stubBungieProfiles>;
+        let detectedAt: number;
+
+        /** Meets maintenance, then queues the one question the loop will ask when it is let go. */
+        beforeEach(async () => {
+            answers = { [REQUESTED_ID]: 'maintenance' };
+            calls = stubBungieProfiles(answers);
+            requestSessionPoll(REQUESTED_ID, 3);
+
+            await crawler.startCrawler({ intervalMs: 3_600_000 });
+            // The loop's first poll, and so the maintenance answer, comes at exactly 30 seconds.
+            detectedAt = Date.now() + 30 * SECOND;
+            await vi.advanceTimersByTimeAsync(31 * SECOND);
+            expect(getBungieMaintenanceStatus().active).toBe(true);
+            requestSessionPoll(WAITING_ID, 3);
+        });
+
+        /** To two seconds into the grace: the loop checks once a second whether it may ask. */
+        async function reachGrace(): Promise<void> {
+            await vi.advanceTimersByTimeAsync(detectedAt + FIXED + 2 * SECOND - Date.now());
+            expect(askedAbout(calls)).toEqual([REQUESTED_ID, WAITING_ID]);
+        }
+
+        it('asks again with maintenance still reported, and a timeout leaves the grace to end at its bound', async () => {
+            answers[WAITING_ID] = 'timeout';
+            const { until } = getBungieMaintenanceStatus();
+            await reachGrace();
+
+            // No answer at all says nothing about Bungie, so nothing moves.
+            expect(getBungieMaintenanceStatus()).toMatchObject({ active: true, until });
+
+            await vi.advanceTimersByTimeAsync(detectedAt + FIXED + GRACE - SECOND - Date.now());
+            expect(getBungieMaintenanceStatus().active).toBe(true);
+
+            await vi.advanceTimersByTimeAsync(SECOND);
+            expect(getBungieMaintenanceStatus()).toMatchObject({ active: false, until: detectedAt + FIXED + GRACE });
+        });
+
+        it.each([
+            ['a success', buildInactiveProfile({ membershipId: WAITING_ID })],
+            ['a PGCR not found', 'pgcrNotFound'],
+        ] as const)('ends the pause at once on a proper answer: %s', async (_name, answer) => {
+            answers[WAITING_ID] = answer;
+            const askedAt: number[] = [];
+            const bungie = globalThis.fetch;
+            vi.stubGlobal('fetch', (...request: Parameters<typeof fetch>) => {
+                askedAt.push(Date.now());
+                return bungie(...request);
+            });
+            await reachGrace();
+
+            // The stub answers in no time at all, so asked and answered are one moment.
+            expect(askedAt).toHaveLength(1);
+            expect(getBungieMaintenanceStatus()).toMatchObject({ active: false, until: askedAt[0] });
+        });
+
+        it('is paused for a fresh five minutes by another maintenance answer, and maintenance never reads as over', async () => {
+            answers[WAITING_ID] = 'maintenance';
+            // Bungie takes half a second to answer: that wait is when the site used to say
+            // maintenance was over. Read ten times a second so as not to step over it.
+            const answer = globalThis.fetch;
+            vi.stubGlobal('fetch', async (...request: Parameters<typeof fetch>) => {
+                await new Promise((resolve) => setTimeout(resolve, SECOND / 2));
+                return answer(...request);
+            });
+            const readsOver: number[] = [];
+            while (Date.now() < detectedAt + FIXED + 2 * SECOND) {
+                await vi.advanceTimersByTimeAsync(100);
+                if (!getBungieMaintenanceStatus().active) readsOver.push(Date.now() - detectedAt);
+            }
+            expect(readsOver).toEqual([]);
+            expect(askedAbout(calls)).toEqual([REQUESTED_ID, WAITING_ID]);
+            requestSessionPoll(REQUESTED_ID, 3);
+
+            // Past where the first grace would have run out, and still nothing is asked.
+            await vi.advanceTimersByTimeAsync(FIXED - 5 * SECOND);
+            expect(getBungieMaintenanceStatus().active).toBe(true);
+            expect(askedAbout(calls)).toEqual([REQUESTED_ID, WAITING_ID]);
+
+            await vi.advanceTimersByTimeAsync(10 * SECOND);
+            expect(getBungieMaintenanceStatus().active).toBe(true);
+            expect(askedAbout(calls)).toEqual([REQUESTED_ID, WAITING_ID, REQUESTED_ID]);
+        });
     });
 });

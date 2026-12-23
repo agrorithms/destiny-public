@@ -736,13 +736,34 @@ export function getPlayersInColdBucket(
   `).all(warmCutoffUnix, excludeJson, limit) as PlayerInfo[];
 }
 
+/**
+ * The History Crawl's pick (ADR 0011): active players last seen in a raid at or after
+ * `seenSinceUnix`, the one attempted longest ago first. There is no upper bound on purpose: during
+ * a scanner outage the crawl itself finds newer raids, and their players have to stay in.
+ */
 export function getRecentRaidersToCrawl(
     seenSinceUnix: number,
     limit: number,
     excludeIds: string[]
 ): PlayerInfo[] {
-    void seenSinceUnix; void limit; void excludeIds;
-    return [];
+    if (limit <= 0) return [];
+    // Ordered by last_attempt_at, not last_crawled_at: it moves on every attempt, so a player whose
+    // crawl failed goes to the back of the line. next_eligible_at holds the failure and privacy backoffs.
+    // Reads the window through idx_players_session_poll and sorts it: see schema.ts.
+    return getDb().prepare(`
+    SELECT p.membership_id AS membershipId,
+           p.membership_type AS membershipType,
+           p.display_name AS displayName,
+           p.bungie_global_display_name AS bungieGlobalDisplayName,
+           p.last_crawled_at AS lastCrawledAt
+    FROM players p
+    WHERE p.is_active = 1
+      AND p.last_seen_at >= ?
+      AND (p.next_eligible_at IS NULL OR p.next_eligible_at <= unixepoch())
+      AND p.membership_id NOT IN (SELECT value FROM json_each(?))
+    ORDER BY p.last_attempt_at ASC
+    LIMIT ?
+  `).all(seenSinceUnix, JSON.stringify(excludeIds), limit) as PlayerInfo[];
 }
 
 export interface PlayerSearchResult {

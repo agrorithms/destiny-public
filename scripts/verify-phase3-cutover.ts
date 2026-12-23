@@ -328,9 +328,9 @@ function buildChecks(sample: { membershipId: string; raidKey: string }, cutoff: 
               WHERE pg.ended_at >= ?
               GROUP BY pp.membership_id ORDER BY lastSeenPeriod DESC LIMIT ?`,
         },
-        // 9 getPlayersInRecentBucket (recent CTE)
+        // 9 the crawler's recent-player pick as it was at the cutover (recent CTE)
         {
-            label: 'getPlayersInRecentBucket (recent)',
+            label: 'crawler recent-player pick at the cutover (recent)',
             crawlerBroadening: true,
             params: [cutoff],
             keyOf: (r) => String(r.membershipId),
@@ -349,9 +349,9 @@ function buildChecks(sample: { membershipId: string; raidKey: string }, cutoff: 
               WHERE pg.ended_at >= ?
               GROUP BY pp.membership_id`,
         },
-        // 10 getPlayersInColdBucket (all_recent CTE — bounded for tractable verification)
+        // 10 the crawler's cold pick, since removed (all_recent CTE — bounded for tractable verification)
         {
-            label: 'getPlayersInColdBucket (all_recent, bounded)',
+            label: 'crawler cold pick, since removed (all_recent, bounded)',
             crawlerBroadening: true,
             params: [cutoff],
             keyOf: (r) => String(r.membershipId),

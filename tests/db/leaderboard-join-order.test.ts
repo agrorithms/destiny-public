@@ -10,7 +10,7 @@ import { resetTestDb, testDb } from '../helpers/db';
  * the 720h board slower on a copy of prod. `runLeaderboardRows` pins the order with
  * `CROSS JOIN`. See docs/decisions.md, 2026-11-24 ("The cleanup keeps `ANALYZE`…").
  *
- * Unlike the index tests (raids-in-progress-index, cold-bucket-index), this one EXPLAINs the
+ * Unlike the index tests (raids-in-progress-index, players-index), this one EXPLAINs the
  * statement `runLeaderboardRows` really prepares rather than a copy of its SQL, so reverting
  * `CROSS JOIN` to `JOIN` turns it red. A database with no statistics, like this one, already
  * plans the unpinned statement `SCAN pp` first.

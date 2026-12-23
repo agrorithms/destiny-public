@@ -371,7 +371,7 @@ export async function refreshStaleSessionsWithOptions(options?: {
                 if (teammateResult.status === 'active') {
                     // Anchor left / went private but teammate is still active — the raid may
                     // still be in progress. While the scanner is behind, enqueue the fireteam
-                    // so the completed PGCR lands as soon as they finish.
+                    // for the next crawl cycle, which finds the raid only if it has finished by then.
                     if (queueEndedSessions) enqueueEndedSession(session);
                     deleteActiveSessionForPlayer(session.membership_id);
                     return 'refreshed';
@@ -431,8 +431,8 @@ export async function refreshStaleSessionsWithOptions(options?: {
 
 /**
  * Enqueue the anchor player and any resolvable fireteam members into the crawl queue
- * when a session is confirmed ended and the scanner is behind. Uses source='session_end' at priority 100 so the
- * crawler picks them up first on the next cycle.
+ * when a session is confirmed ended and the scanner is behind. Uses source='session_end'
+ * at priority 100 so the crawler picks them up first on the next cycle.
  *
  * Teammates lack membershipType in party_members_json (Bungie transitory data doesn't
  * include it), so we resolve from the players table and skip unresolvable ones. The

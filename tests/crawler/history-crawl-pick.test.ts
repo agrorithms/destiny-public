@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CrawlerConfig } from '@/lib/crawler';
+import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
 import { deleteExpiredPGCRBatch, enqueueCrawl, requestHistoryCrawl } from '@/lib/db/queries';
-import { resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { PAUSE_FIXED_SECONDS, PAUSE_GRACE_SECONDS, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { bungieEnvelope, buildActiveProfile, buildInactiveProfile } from '../helpers/bungie-profile-builder';
 import { resetTestDb, testDb } from '../helpers/db';
 import { buildEntry, buildPGCR, buildRaidActivity } from '../helpers/pgcr-builder';
@@ -232,6 +233,19 @@ describe('how many recent raiders a cycle takes', () => {
         expect(await nextCycleTakes(intervalMs)).toBe(3);
         expect(switches()).toHaveLength(2);
         expect(switches()[1]).toMatch(/trickle.*\b590s/);
+    });
+
+    it('is the trickle just after a Maintenance Pause, with the window still counted from the scanner raid before it', async () => {
+        vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', undefined);
+        vi.stubEnv('BUNGIE_MAINTENANCE_GRACE_MS', undefined);
+        seedNewestScannerRaid(5);
+        // Within 48 hours of that raid, but not of the pause's end.
+        EVERYONE.forEach((id, i) => seedRaider(id, { lastSeenAt: hoursAgo(50), lastAttemptAt: i + 1 }));
+        recordBungieMaintenancePause('test');
+        vi.setSystemTime(Date.now() + (PAUSE_FIXED_SECONDS + PAUSE_GRACE_SECONDS + 60) * 1000);
+
+        await runCycles(1);
+        expect(askedFor()).toEqual([A, B, C]);
     });
 
     // Cleanup deletes old raids, so a scanner stopped for the whole retention time ends up here.

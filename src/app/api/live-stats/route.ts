@@ -7,7 +7,7 @@ import { withCache, withNoStore } from '@/lib/http/cache';
 
 // Informational feed for the StatsBar — always 200, never a health check (/api/status owns that).
 // Also carries the maintenance flags and the heartbeat the StatsBar falls back to
-// when the crawler goes stale, plus what BungieMaintenanceAlert needs, so browser
+// when the crawler goes stale, plus what MaintenanceBanner needs, so browser
 // tabs poll this single endpoint.
 
 interface LiveStatsCounts {

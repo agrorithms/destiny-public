@@ -1,10 +1,7 @@
+import type { LiveStats } from '@/hooks/useLiveStats';
+
 /** The parts of a live-stats answer that say what kind of maintenance is under way. */
-interface MaintenanceFlags {
-    bungieMaintenanceActive?: boolean;
-    dbQuiesceActive?: boolean;
-    /** The route found the database closed. */
-    maintenance?: boolean;
-}
+type MaintenanceFlags = Pick<LiveStats, 'bungieMaintenanceActive' | 'dbQuiesceActive' | 'maintenance'>;
 
 /**
  * What the site-wide banner says, or null for no banner. A Downtime Cleanup wins over Bungie's

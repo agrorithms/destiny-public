@@ -3,7 +3,7 @@
 import { useLiveStats } from '@/hooks/useLiveStats';
 import { maintenanceBannerText } from './maintenance-banner';
 
-export default function BungieMaintenanceAlert() {
+export default function MaintenanceBanner() {
     const { stats } = useLiveStats();
     const text = maintenanceBannerText(stats);
 

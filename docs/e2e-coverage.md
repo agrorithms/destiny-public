@@ -278,8 +278,8 @@ Nothing here was attempted. It was scoped out, not found to be hard.
    `next start` on 3100 and nothing will report it.
 
 8. **Everything else from the session's shortlist**: API error and empty states,
-   `BungieMaintenanceAlert`, freshness timestamps re-rendering (via Playwright's
-   clock API), calm updates on `/active-sessions`, `PlayerSearch` debounce, admin
+   ~~`BungieMaintenanceAlert`~~ (done, #9043: now `MaintenanceBanner`), freshness
+   timestamps re-rendering (via Playwright's clock API), calm updates on `/active-sessions`, `PlayerSearch` debounce, admin
    auth, a mobile-viewport pass, the OG image route, an accessibility smoke pass
    (`RaidMultiSelect` is a known first finding — see §4).
 

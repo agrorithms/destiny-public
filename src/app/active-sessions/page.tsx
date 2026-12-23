@@ -159,7 +159,7 @@ export default function ActiveSessionsPage() {
             setSessions(nextSessions);
             // Re-anchor each open row to this poll's Roster, so the next poll compares against
             // it. Fireteams that left the page are forgotten. Not on a maintenance response:
-            // its empty list means no sessions could be read, not that they ended, so open rows
+            // its empty list means none could be read or checked, not that they ended, so open rows
             // are kept for when they come back, as they are on a failed fetch.
             // Collapsed sections are kept for the same reason, and otherwise forgotten once
             // their raid has no session left on the page, so a raid that comes back starts
@@ -173,7 +173,7 @@ export default function ActiveSessionsPage() {
             }
             setTotal(data.total ?? 0);
             setShown(data.shown ?? 0);
-            setMaintenanceMessage(data.maintenance ? data.message || 'Database maintenance is in progress.' : null);
+            setMaintenanceMessage(data.maintenance ? data.message || 'Maintenance is in progress.' : null);
             setError(null);
             setLastUpdated(new Date());
         } catch (err) {

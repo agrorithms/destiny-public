@@ -4,12 +4,18 @@ import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { isDatabaseMaintenanceError } from '@/lib/db';
 import { readStatusSnapshot } from '@/lib/maintenance/snapshots';
 import { withCache, withNoStore } from '@/lib/http/cache';
-import { envSeconds } from '@/lib/env';
+import { getSecondsSinceOrPauseEnd } from '@/lib/maintenance/pause';
+import { getScannerLag } from '@/lib/scanner-lag';
 
 export async function GET() {
     try {
         const stats = getStatusStats();
-        const crawlHeartbeatStale = (stats.secondsSinceHeartbeat ?? 301) > 300; // 5 minutes
+        // A Maintenance Pause stops all three signals without anything being wrong, so none is
+        // judged by its plain age. The seconds in the body stay the real ages.
+        const sinceSeen = (ageSeconds: number | null) =>
+            getSecondsSinceOrPauseEnd(ageSeconds, stats.bungieMaintenanceUntil);
+
+        const crawlHeartbeatStale = (sinceSeen(stats.secondsSinceHeartbeat) ?? 301) > 300; // 5 minutes
 
         // Session loop is degraded when no poll has *completed* within the configured window.
         // Default 15 min sits above one 10-min watchdog cycle, so a single trip doesn't flip
@@ -20,17 +26,15 @@ export async function GET() {
             parseInt(process.env.SESSION_HEARTBEAT_STALE_SEC || '900', 10)
         );
         const sessionHeartbeatStale =
-            stats.secondsSinceSessionHeartbeat !== null &&
-            stats.secondsSinceSessionHeartbeat > sessionStaleSec;
+            (sinceSeen(stats.secondsSinceSessionHeartbeat) ?? 0) > sessionStaleSec;
 
         // Scanner Lag (ADR 0011): degraded when the newest scanner-stored raid ended longer ago
-        // than the threshold. null (the scanner has stored nothing) is not degraded, like a fresh
-        // session heartbeat. No maintenance exemption: no raids end during Bungie maintenance, so
-        // this reads degraded then until maintenance detection is fixed.
-        const scannerLagThresholdSec = Math.max(60, envSeconds('SCANNER_LAG_THRESHOLD_SEC', 900));
-        const scannerLagStale = (stats.secondsSinceScannerRaid ?? 0) > scannerLagThresholdSec;
+        // than the threshold. The scanner having stored nothing is not degraded, like a fresh
+        // session heartbeat.
+        const scannerLagStale = getScannerLag(stats).overThreshold;
 
         const stale = crawlHeartbeatStale || sessionHeartbeatStale || scannerLagStale;
+        const status = stats.bungieMaintenanceActive ? 'maintenance' : stale ? 'degraded' : 'ok';
 
         const response = NextResponse.json(
             {
@@ -54,13 +58,13 @@ export async function GET() {
                 cleanupFinishedAt: stats.cleanupFinishedAt,
                 snapshotGeneratedAt: stats.snapshotGeneratedAt,
                 lastVacuumCompletedAt: stats.lastVacuumCompletedAt,
-                status: stale ? 'degraded' : 'ok',
+                status,
                 timestamp: Date.now()
             },
-            { status: stale ? 503 : 200 }
+            { status: status === 'degraded' ? 503 : 200 }
         );
 
-        return stale ? withNoStore(response) : withCache(response, 5, 15);
+        return status === 'ok' ? withCache(response, 5, 15) : withNoStore(response);
     } catch (error) {
         if (isDatabaseMaintenanceError(error)) {
             const maintenance = getBungieMaintenanceStatus();

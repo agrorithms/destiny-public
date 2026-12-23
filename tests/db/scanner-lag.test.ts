@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
 import { getNewestScannerRaidEndedAt } from '@/lib/db/queries';
+import { getScannerLag } from '@/lib/scanner-lag';
 import { getStatusStats } from '@/lib/system-stats';
+import { resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { resetTestDb } from '../helpers/db';
 import { nowSec, seedRun } from '../helpers/seed';
 
@@ -33,6 +36,7 @@ function seedEndingAt(source: string, period: number): void {
 
 beforeEach(() => {
     resetTestDb();
+    resetMaintenanceState();
 });
 
 describe('getNewestScannerRaidEndedAt', () => {
@@ -78,5 +82,67 @@ describe('getStatusStats().secondsSinceScannerRaid', () => {
 
     it('is null when the scanner has stored nothing', () => {
         expect(getStatusStats().secondsSinceScannerRaid).toBeNull();
+    });
+});
+
+/**
+ * The one reading of "is the scanner behind". `/api/status` uses it today, and the History Crawl
+ * switch (ADR 0011, not built yet) will use the same one. No raids end during a Maintenance Pause,
+ * so without the pause it would call every outage a stopped scanner.
+ */
+describe('getScannerLag', () => {
+    const FIXED = 300;
+    const GRACE = 120;
+    const advance = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
+
+    beforeEach(() => {
+        vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', undefined);
+        vi.stubEnv('BUNGIE_MAINTENANCE_GRACE_MS', undefined);
+        vi.stubEnv('SCANNER_LAG_THRESHOLD_SEC', undefined);
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-22T17:00:00Z'));
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllEnvs();
+    });
+
+    it('is the age of the newest scanner-stored raid when there has been no pause', () => {
+        seedEndingAt('scanner', nowSec() - 1000 - DURATION);
+        expect(getScannerLag()).toEqual({ seconds: 1000, thresholdSec: 900, overThreshold: true });
+    });
+
+    it('is zero while a pause is in force, its grace included', () => {
+        seedEndingAt('scanner', nowSec() - 5000 - DURATION);
+        recordBungieMaintenancePause('test');
+        expect(getScannerLag()).toMatchObject({ seconds: 0, overThreshold: false });
+
+        // The crawl loop runs again in the grace: an API that may still be down must not get full rate.
+        advance(FIXED + 10);
+        expect(getScannerLag()).toMatchObject({ seconds: 0, overThreshold: false });
+    });
+
+    it('counts from the end of the pause once it is over, and leaves the raw age alone', () => {
+        seedEndingAt('scanner', nowSec() - 5000 - DURATION);
+        recordBungieMaintenancePause('test');
+        advance(FIXED + GRACE + 30);
+        expect(getScannerLag()).toMatchObject({ seconds: 30, overThreshold: false });
+        expect(getStatusStats().secondsSinceScannerRaid).toBe(5000 + FIXED + GRACE + 30);
+    });
+
+    it('counts from the newest raid when that ended after the pause', () => {
+        recordBungieMaintenancePause('test');
+        advance(FIXED + GRACE + 5000);
+        seedEndingAt('scanner', nowSec() - 40 - DURATION);
+        expect(getScannerLag().seconds).toBe(40);
+    });
+
+    // /api/status doesn't treat "never stored a raid" as behind, and the History Crawl switch will,
+    // so a pause must not turn it into a number.
+    it('is null when the scanner has stored nothing, pause or not', () => {
+        expect(getScannerLag()).toMatchObject({ seconds: null, overThreshold: false });
+        recordBungieMaintenancePause('test');
+        expect(getScannerLag()).toMatchObject({ seconds: null, overThreshold: false });
     });
 });

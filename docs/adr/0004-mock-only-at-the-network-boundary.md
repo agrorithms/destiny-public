@@ -76,6 +76,11 @@ no longer meets this exception's rule that a stub of our own API is allowed only
 response the e2e server can't be put into. It is kept, with the specs that use it, pending
 the follow-up issue the correction above mentions; until that issue lands it is the one
 known exception to that rule.)*
+*(Corrected 2026-12-23, #9043: three specs use `serveMaintenance`, not two; the third is the
+fireteam-size spec (#161). The follow-up issue is #247. A Maintenance Pause can now be entered for real as
+well: `e2e/maintenance-banner.spec.ts` writes one through the maintenance module, stubs nothing,
+and so checks the route's real maintenance response. New specs do that instead of adding a use
+of the stub.)*
 
 ## Consequences
 

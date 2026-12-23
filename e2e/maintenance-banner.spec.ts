@@ -18,9 +18,9 @@ import { expectNoOverflow } from './support/viewport';
  *
  * At phone width, because `npm run visual:check` never sees a banner.
  *
- * Fixture namespace `900`: one fireteam, ended again afterwards.
+ * Fixture namespace `93`: one fireteam, ended again afterwards.
  */
-const PREFIX = '900';
+const PREFIX = '93';
 const LEADER = fireteamMemberName(PREFIX, 0, 0);
 
 const BUNGIE_BANNER = "Bungie's API is down for maintenance. No new data is being recorded until it's back.";
@@ -63,11 +63,10 @@ test('during Bungie maintenance the banner says so and Active Sessions lists no 
     await expect(fireteam(page)).toBeVisible();
     await expect(page.getByText(SESSIONS_MESSAGE, { exact: true })).toHaveCount(0);
 
-    // The banner has its own poll; a reload asks at once. Wait for that answer, or a banner that
-    // is still to come would pass as one that is gone.
-    const stats = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/live-stats');
+    // The banner has its own poll; a reload asks at once. The nav strip draws from the same answer,
+    // so wait for it, or a banner that is still to come would pass as one that is gone.
     await page.reload();
-    await stats;
+    await expect(page.getByTitle('View the leaderboard')).toBeVisible();
     await expect(fireteam(page)).toBeVisible();
     await expect(page.getByText(BUNGIE_BANNER, { exact: true })).toHaveCount(0);
 });

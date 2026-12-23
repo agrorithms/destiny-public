@@ -316,7 +316,7 @@ export function difficultyPlayerName(player: keyof typeof DIFFICULTY_PLAYERS): s
  * Completion — but each started 44 hours back or more, past the 24 hours that every
  * leaderboard, Fastest Clears and Difficulty spec reads (the leaderboard's default window,
  * which no spec moves), so no board those specs see can count them. Their member ids and
- * instance ids carry the `92` namespace, which no spec file claims (`81`–`91` belong to the
+ * instance ids carry the `92` namespace, which no spec file claims (`81`–`91` and `93` belong to the
  * files that seed active sessions; docs/e2e-coverage.md lists them), so they collide with no
  * spec's players or runs.
  */

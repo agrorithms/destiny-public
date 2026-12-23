@@ -34,6 +34,10 @@ Active-session poll requests (a player the crawler checks on its next cycle; the
 
 `ACTIVE_SESSION_POLL_REQUEST_GLOBAL_PER_MIN` (default 60) and `ACTIVE_SESSION_POLL_REQUEST_COOLDOWN_SEC` (default 300) — web-side limits on `POST /api/players/profile-viewed`: one limiter across all callers and a per-player cooldown started only by an accepted request. In memory and per web process, so up to twice the value under PM2 cluster x2; neither is keyed on the caller's address.
 
+## History Crawl
+
+- `CRAWLER_HISTORY_WINDOW_HOURS` (48) — how long before the newest scanner-stored raid a player may last have raided and still be picked for a History Crawl ([ADR 0011](adr/0011-the-scanner-is-the-primary-pgcr-source.md)). Counted from that raid, not from now, so a stopped scanner doesn't empty the pick; from now when the scanner has stored none. A whole number of at least 1; anything else means the default. Eligible players are read in turn, up to `CRAWLER_MAX_PLAYERS_PER_CYCLE` (50) every `CRAWLER_INTERVAL_MS` (90000), so the window sets how long one pass takes: 48 hours held about 48,000 players in a November 2026 backup, about 24 hours a pass, and 24 hours held about 34,000, about 17 hours. Longer reaches players less likely to have raided since; shorter comes back to each one sooner and misses those who raid every few days. Read when the crawler starts, so restart it after a change.
+
 ## History-crawl requests
 
 History-crawl requests (`profile-viewed`, the viewed player only): `HISTORY_CRAWL_REQUEST_GLOBAL_PER_MIN` (default 60) and `HISTORY_CRAWL_REQUEST_QUEUE_MAX` (default 200 — profile-view rows in `crawl_queue`; the crawler's own session-end enqueues are not counted or capped). The limiter is web-side and in memory per process, so up to twice the value under PM2 cluster x2; the queue cap is enforced in SQLite and holds across processes. Neither is keyed on the caller's address; the per-player cooldown is a fixed 120s.

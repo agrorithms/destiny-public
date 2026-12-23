@@ -4,7 +4,7 @@ import { resetTestDb, testDb } from '../helpers/db';
 import { MAINTENANCE_STATUSES, maintenanceResponse, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { buildInactiveProfile, bungieEnvelope } from '../helpers/bungie-profile-builder';
 import { buildPGCR, RAID_HASH } from '../helpers/pgcr-builder';
-import { seedPlayer } from '../helpers/seed';
+import { hoursAgo, seedRaider } from '../helpers/seed';
 
 /**
  * What Bungie's maintenance does to a player the crawl loop is reading. On 2026-11-19 each of
@@ -66,7 +66,7 @@ function startCrawlLoop(): Promise<void> {
 beforeEach(async () => {
     resetMaintenanceState();
     resetTestDb();
-    seedPlayer(PLAYER_ID, 'Crawled', 1);
+    seedRaider(PLAYER_ID, { lastSeenAt: hoursAgo(3) });
     calls = [];
     vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', undefined);
     vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_ENABLED', undefined);

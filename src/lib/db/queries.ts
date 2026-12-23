@@ -467,7 +467,7 @@ export function enqueueCrawl(
  * Drain up to `limit` rows from the crawl queue, highest priority + oldest first.
  * Players currently backing off (players.next_eligible_at in the future — crawl-failure or
  * privacy backoff) are dropped instead of drained: repeated profile views of e.g. a private
- * player must not bypass the backoff. The organic bucket crawl retries them once eligible.
+ * player must not bypass the backoff. The History Crawl's own pick retries them once eligible.
  */
 export function drainCrawlQueue(limit: number): CrawlQueueRow[] {
     const db = getDb();
@@ -660,81 +660,8 @@ export function resolveMembershipTypes(
 }
 
 // =====================
-// TIERED CRAWL SELECTION
+// HISTORY CRAWL PICK
 // =====================
-
-/**
- * Select players for the hot or warm bucket.
- * hot:  minSeenUnix = now-hotHours, maxSeenUnix = null
- * warm: minSeenUnix = now-warmHours, maxSeenUnix = now-hotHours
- */
-export function getPlayersInRecentBucket(
-    minSeenUnix: number,
-    maxSeenUnix: number | null,
-    limit: number,
-    excludeIds: string[]
-): PlayerInfo[] {
-    if (limit <= 0) return [];
-    const db = getDb();
-    const excludeJson = JSON.stringify(excludeIds);
-    const maxFilter = maxSeenUnix !== null ? 'AND p.last_seen_at < ?' : '';
-    const params: (number | string)[] = [minSeenUnix];
-    if (maxSeenUnix !== null) params.push(maxSeenUnix);
-    params.push(excludeJson, limit);
-
-    // Reads the denormalized players.last_seen_at (maintained in insertFullPGCR,
-    // backfilled by scripts/backfill-last-seen.ts) instead of aggregating the
-    // pgcr_players ⋈ pgcrs join every cycle. Ordered by last_attempt_at (the
-    // scheduling clock, bumped on every attempt) so backing-off players don't
-    // get re-picked instantly; next_eligible_at gates players still in backoff.
-    // Which index serves it depends on ANALYZE stats: see the players index block in schema.ts.
-    return db.prepare(`
-    SELECT p.membership_id AS membershipId,
-           p.membership_type AS membershipType,
-           p.display_name AS displayName,
-           p.bungie_global_display_name AS bungieGlobalDisplayName,
-           p.last_crawled_at AS lastCrawledAt
-    FROM players p
-    WHERE p.is_active = 1
-      AND p.last_seen_at >= ?
-      ${maxFilter}
-      AND (p.next_eligible_at IS NULL OR p.next_eligible_at <= unixepoch())
-      AND p.membership_id NOT IN (SELECT value FROM json_each(?))
-    ORDER BY p.last_attempt_at ASC
-    LIMIT ?
-  `).all(...params) as PlayerInfo[];
-}
-
-/**
- * Select players for the cold bucket: seen before warmCutoff OR never seen in any PGCR.
- */
-export function getPlayersInColdBucket(
-    warmCutoffUnix: number,
-    limit: number,
-    excludeIds: string[]
-): PlayerInfo[] {
-    if (limit <= 0) return [];
-    const db = getDb();
-    const excludeJson = JSON.stringify(excludeIds);
-    // Cold = seen before warmCutoff OR never seen (NULL last_seen_at). Ordered by
-    // staleness (last_attempt_at); next_eligible_at gates players still in backoff.
-    // Served by idx_players_last_attempt (the planner walks it in order and stops
-    // at LIMIT once enough cold players are found).
-    return db.prepare(`
-    SELECT p.membership_id AS membershipId,
-           p.membership_type AS membershipType,
-           p.display_name AS displayName,
-           p.bungie_global_display_name AS bungieGlobalDisplayName,
-           p.last_crawled_at AS lastCrawledAt
-    FROM players p
-    WHERE p.is_active = 1
-      AND (p.last_seen_at IS NULL OR p.last_seen_at < ?)
-      AND (p.next_eligible_at IS NULL OR p.next_eligible_at <= unixepoch())
-      AND p.membership_id NOT IN (SELECT value FROM json_each(?))
-    ORDER BY p.last_attempt_at ASC
-    LIMIT ?
-  `).all(warmCutoffUnix, excludeJson, limit) as PlayerInfo[];
-}
 
 /**
  * The History Crawl's pick (ADR 0011): active players last seen in a raid at or after
@@ -1646,7 +1573,7 @@ export interface InsertFullPGCRPlayer {
 // A PGCR is only ingested after the activity has ended, so a computed `ended_at` in the future
 // is malformed — it comes from absurd Bungie `activityDurationSeconds` (e.g. multi-day "durations"
 // reported for farm/checkpoint megalobby instances). Such values poison `players.last_seen_at`
-// (which feeds active-session candidate ranking and the crawl tier buckets) and completion-time
+// (which feeds active-session candidate ranking and the History Crawl's pick) and completion-time
 // stats. The skew buffer keeps legitimately just-finished raids (a few seconds/minutes ahead of
 // the ingest clock) while dropping clearly-future corruption.
 export const FUTURE_ENDED_SKEW_SECONDS = 3600;
@@ -1719,7 +1646,7 @@ function getInsertFullPGCRTransaction(): (pgcrData: InsertFullPGCRData, players:
             const duration = computeActivityDurationSeconds(pgcrData.activityDurationSeconds, players);
             let endedAt = duration != null ? pgcrData.period + duration : null;
             // Drop future-dated (corrupt) ended_at to NULL so it never pollutes last_seen_at,
-            // completion-time, or the crawl buckets. The bump below already skips NULL.
+            // completion-time, or the History Crawl's pick. The bump below already skips NULL.
             if (endedAt != null && endedAt > Math.floor(Date.now() / 1000) + FUTURE_ENDED_SKEW_SECONDS) {
                 endedAt = null;
             }

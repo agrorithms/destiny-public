@@ -339,8 +339,8 @@ describe('players whose raid session ended', () => {
         expect(sessionsLeft()).toEqual([]);
     });
 
-    it.each([['behind', 1, [A]], ['keeping up', 0, []]])(
-        'who left a Fireteam still raiding follow the same rule, with the scanner %s',
+    it.each([['behind', 1, [A, B]], ['keeping up', 0, []]])(
+        'who left a Fireteam still raiding are queued with it by the same rule, with the scanner %s',
         async (_, hours, asked) => {
             seedNewestScannerRaid(hours);
             stubBungie(undefined, [B]);

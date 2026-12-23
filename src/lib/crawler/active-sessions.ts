@@ -18,6 +18,7 @@ import {
 import { getDb } from '../db';
 import { pickPrimaryLinkedProfile } from '../bungie/linked-profiles';
 import { readProfileActivity } from '../active-session/live-profile';
+import { getScannerLag, isScannerBehind } from '../scanner-lag';
 import { processWithConcurrency } from '../utils/concurrent';
 import type { DestinyProfileResponse, PlayerInfo, RaidSession } from '../bungie/types';
 
@@ -328,6 +329,11 @@ export async function refreshStaleSessionsWithOptions(options?: {
 
     console.log(`[SESSIONS] Re-verifying ${staleSessions.length} stale sessions...`);
 
+    // While the scanner keeps up it stores these raids within minutes, so an ended session needs no
+    // History Crawl (ADR 0011). Read once for the pass, not per session: finding the newest scanner
+    // raid is slow while the scanner is stopped, which is also when every ended session would ask.
+    const queueEndedSessions = isScannerBehind(getScannerLag());
+
     const results = await processWithConcurrency(
         staleSessions,
         concurrency,
@@ -364,9 +370,9 @@ export async function refreshStaleSessionsWithOptions(options?: {
                 const teammateResult = await checkPlayerActivityDetailed(teammate, client);
                 if (teammateResult.status === 'active') {
                     // Anchor left / went private but teammate is still active — the raid may
-                    // still be in progress. Enqueue the anchor only so the completed PGCR
-                    // lands as soon as they finish.
-                    enqueueEndedSession(session);
+                    // still be in progress. While the scanner is behind, enqueue the fireteam
+                    // so the completed PGCR lands as soon as they finish.
+                    if (queueEndedSessions) enqueueEndedSession(session);
                     deleteActiveSessionForPlayer(session.membership_id);
                     return 'refreshed';
                 }
@@ -382,8 +388,8 @@ export async function refreshStaleSessionsWithOptions(options?: {
             }
 
             // Positive confirmation: anchor + all probed teammates are cleanly inactive.
-            // Raid ended — enqueue the full fireteam and remove the row.
-            enqueueEndedSession(session);
+            // Raid ended — enqueue the full fireteam while the scanner is behind, and remove the row.
+            if (queueEndedSessions) enqueueEndedSession(session);
             deleteActiveSessionForPlayer(session.membership_id);
             return 'removed';
         }
@@ -425,7 +431,7 @@ export async function refreshStaleSessionsWithOptions(options?: {
 
 /**
  * Enqueue the anchor player and any resolvable fireteam members into the crawl queue
- * when a session is confirmed ended. Uses source='session_end' at priority 100 so the
+ * when a session is confirmed ended and the scanner is behind. Uses source='session_end' at priority 100 so the
  * crawler picks them up first on the next cycle.
  *
  * Teammates lack membershipType in party_members_json (Bungie transitory data doesn't

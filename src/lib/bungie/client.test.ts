@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAINTENANCE_STATUSES, maintenanceResponse } from '../../../tests/helpers/bungie-maintenance';
 import { bungieEnvelope } from '../../../tests/helpers/bungie-profile-builder';
 import { BungieAPIError, BungieClient, diffRequestCounts, type RequestCounts } from './client';
+import { isBungieSystemDisabledError } from './maintenance';
 
 /**
  * Mocked at the fetch boundary only — never at our own module boundaries.
@@ -73,32 +75,69 @@ describe('successful responses', () => {
 });
 
 describe('Bungie-level errors', () => {
-    it('raises a typed error carrying Bungie\'s own code and status', async () => {
+    it.each(MAINTENANCE_STATUSES)('raises a typed error for maintenance on HTTP %i, carrying Bungie\'s code and status', async (status) => {
         // The type matters: isBungieSystemDisabledError is instanceof-based, so a
         // generic Error here would stop the crawler ever pausing for maintenance.
-        vi.stubGlobal(
-            'fetch',
-            vi.fn().mockResolvedValue(
-                jsonResponse({
-                    Response: null,
-                    ErrorCode: 5,
-                    ErrorStatus: 'SystemDisabled',
-                    Message: 'This system is temporarily disabled.',
-                    ThrottleSeconds: 0,
-                })
-            )
-        );
+        // On HTTP 503, which is what Bungie sends, that is exactly what happened.
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(maintenanceResponse(status)));
 
         const error = await makeClient().getPGCR('123').catch((e) => e);
 
         expect(error).toBeInstanceOf(BungieAPIError);
-        expect(error.errorCode).toBe(5);
-        expect(error.errorStatus).toBe('SystemDisabled');
+        expect(error).toMatchObject({ errorCode: 5, errorStatus: 'SystemDisabled', httpStatus: status });
+        expect(isBungieSystemDisabledError(error)).toBe(true);
+    });
+
+    it('keeps the HTTP status and the whole body in the message of a typed non-2xx error', async () => {
+        // The wording is the contract: the scanner retries on "503" in it, and the crawler
+        // reads Bungie's own sentence out of the body when it logs a private player.
+        const body = '{"ErrorCode":1665,"ErrorStatus":"DestinyPrivacyRestriction","Message":"No peeking!"}';
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 500 })));
+
+        const error = await makeClient().getPGCR('123').catch((e) => e);
+
+        expect(error).toBeInstanceOf(BungieAPIError);
+        expect(error.message).toBe(`Bungie API error 500: ${body}`);
+    });
+
+    it('does not take an unfamiliar Bungie error on a 500 for maintenance', async () => {
+        // The status name is from prod's logs. The tally there doesn't record its code, and
+        // nothing depends on it here beyond being one no classifier knows.
+        const body = { ErrorCode: 1651, ErrorStatus: 'DestinyDirectBabelClientTimeout', Message: 'Timed out', ThrottleSeconds: 0 };
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(body, { status: 500 })));
+
+        const error = await makeClient().getPGCR('123').catch((e) => e);
+
+        expect(error).toMatchObject({ errorCode: 1651, errorStatus: 'DestinyDirectBabelClientTimeout', httpStatus: 500 });
+        expect(isBungieSystemDisabledError(error)).toBe(false);
+    });
+
+    it('leaves the status name empty when a Bungie error on a 503 gives only a code', async () => {
+        // Maintenance is recognised by the name, so a missing one must read as no name at all.
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ ErrorCode: 5 }, { status: 503 })));
+
+        const error = await makeClient().getPGCR('123').catch((e) => e);
+
+        expect(error).toMatchObject({ errorCode: 5, errorStatus: '' });
+    });
+
+    it.each([
+        ['JSON with no ErrorCode', '{"error":"upstream"}'],
+        ['a success envelope', '{"ErrorCode":1,"ErrorStatus":"Success","Message":"Ok"}'],
+        ['JSON null', 'null'],
+    ])('raises an untyped error for a 503 carrying %s', async (_case, body) => {
+        // None of these is Bungie naming an error, so there is no code to classify by.
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 503 })));
+
+        const error = await makeClient().getPGCR('123').catch((e) => e);
+
+        expect(error).not.toBeInstanceOf(BungieAPIError);
+        expect(error.message).toBe(`Bungie API error 503: ${body}`);
     });
 
     it('raises an untyped error for a plain HTTP failure', async () => {
-        // A 5xx is not a Bungie-level error — the body may not even be JSON — so it
-        // must not masquerade as one.
+        // An HTML page is a gateway talking, not Bungie, so it must not masquerade as a
+        // Bungie-level error.
         vi.stubGlobal(
             'fetch',
             vi.fn().mockResolvedValue(new Response('<html>gateway timeout</html>', { status: 504 }))

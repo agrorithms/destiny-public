@@ -620,10 +620,13 @@ async function scanBatch(
     // Queue only the misses below the last confirmed id — real gaps. Misses past
     // it are rescanned by the next batch, which starts just after it, unless they
     // turn out to be an Id Hole: those ids are crossed and never retried.
+    // An id that met maintenance is queued too, although this whole batch is asked again
+    // after the pause: if another process moves the position forward during the pause, the
+    // scanner never comes back to this batch, and the queue is all that remembers the id.
     let addedThisBatch = 0;
     let droppedThisBatch = 0;
     for (let i = 0; i < lastConfirmedIndex; i++) {
-        if (results[i] === 'not_found' || results[i] === 'error_retryable') {
+        if (results[i] === 'not_found' || results[i] === 'error_retryable' || results[i] === 'system_disabled') {
             const sizeBefore = missedIdsSet.size;
             const droppedBefore = missedIdsDroppedDueToCap;
             addMissedId(instanceIds[i]);

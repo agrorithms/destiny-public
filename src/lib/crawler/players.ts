@@ -39,6 +39,17 @@ function extractBungieMessage(rawMessage: string): string | null {
 }
 
 /**
+ * Log a private player in one line: Bungie's sentence, or `fallback` if it sent none.
+ * On HTTP 200 the sentence is the whole error message; on any other status it is inside the
+ * JSON body that the message carries.
+ */
+function logPrivacyRestriction(membershipId: string, error: Error, fallback: string): void {
+    const isSentence = error instanceof BungieAPIError && error.httpStatus === 200;
+    const sentence = isSentence ? error.message : extractBungieMessage(error.message);
+    console.log(`🔒 ${membershipId} : Bungie API Error - ${sentence || fallback}`);
+}
+
+/**
  * Get all character IDs for a player (no caching — used by discovery callers).
  */
 export async function getCharacterIds(
@@ -186,8 +197,7 @@ export async function getRecentRaidActivities(
                 error.errorCode === 217 ||
                 error.errorCode === 1601
             ) {
-                const bungieMessage = error.message || 'The user has chosen for this data to be private. No peeking!';
-                console.log(`🔒 ${membershipId} : Bungie API Error - ${bungieMessage}`);
+                logPrivacyRestriction(membershipId, error, 'The user has chosen for this data to be private. No peeking!');
                 return { activities: [], isPrivacyRestricted: true };
             }
         }
@@ -195,8 +205,7 @@ export async function getRecentRaidActivities(
             errorMessage.includes('DestinyPrivacyRestriction') ||
             errorMessage.includes('"ErrorCode":1665')
         ) {
-            const bungieMessage = extractBungieMessage(errorMessage) || 'The user has chosen for this data to be private. No peeking!';
-            console.log(`🔒 ${membershipId} : Bungie API Error - ${bungieMessage}`);
+            logPrivacyRestriction(membershipId, error as Error, 'The user has chosen for this data to be private. No peeking!');
             return { activities: [], isPrivacyRestricted: true };
         }
         console.error(`[ERROR] Failed to fetch activity history for ${membershipId}/${characterId}:`, (error as Error).message);
@@ -260,8 +269,7 @@ async function getRaidActivitiesUntilKnown(
                     return { instanceIds, isPrivacyRestricted: false, isNotFound: true, hadError: false, stopReason: 'not_found' };
                 }
                 if (error.errorStatus === 'DestinyPrivacyRestriction') {
-                    const msg = error.message || 'Private activity history.';
-                    console.log(`🔒 ${membershipId} : Bungie API Error - ${msg}`);
+                    logPrivacyRestriction(membershipId, error, 'Private activity history.');
                     return { instanceIds, isPrivacyRestricted: true, isNotFound: false, hadError: false, stopReason: 'privacy' };
                 }
             }
@@ -269,8 +277,7 @@ async function getRaidActivitiesUntilKnown(
                 errorMessage.includes('DestinyPrivacyRestriction') ||
                 errorMessage.includes('"ErrorCode":1665')
             ) {
-                const msg = extractBungieMessage(errorMessage) || 'Private activity history.';
-                console.log(`🔒 ${membershipId} : Bungie API Error - ${msg}`);
+                logPrivacyRestriction(membershipId, error as Error, 'Private activity history.');
                 return { instanceIds, isPrivacyRestricted: true, isNotFound: false, hadError: false, stopReason: 'privacy' };
             }
 

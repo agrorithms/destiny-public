@@ -10,6 +10,7 @@ import {
 import type { PlayerInfo } from '@/lib/bungie/types';
 import { resetTestDb, testDb } from '../helpers/db';
 import { nowSec, seedActiveSession, seedPlayer } from '../helpers/seed';
+import { MAINTENANCE_STATUSES } from '../helpers/bungie-maintenance';
 import { buildActiveProfile, buildInactiveProfile } from '../helpers/bungie-profile-builder';
 import { askedAbout, stubBungieProfiles } from './bungie-stub';
 
@@ -172,8 +173,8 @@ describe('a poll request for a player with no session row', () => {
         expect(rowsAnywhere(REQUESTED_ID)).toEqual(NOWHERE);
     });
 
-    it('stops the cycle for Bungie maintenance, as a candidate check would, and the request is spent', async () => {
-        stubBungieProfiles({ [REQUESTED_ID]: 'maintenance' });
+    it.each(MAINTENANCE_STATUSES)('stops the cycle for Bungie maintenance on HTTP %i, as a candidate check would, and the request is spent', async (maintenanceStatus) => {
+        stubBungieProfiles({ [REQUESTED_ID]: 'maintenance' }, { maintenanceStatus });
         requestSessionPoll(REQUESTED_ID, 3);
 
         await expect(cycle()).rejects.toMatchObject({ errorStatus: 'SystemDisabled' });

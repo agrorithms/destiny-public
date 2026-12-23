@@ -13,7 +13,8 @@
  * Players with no completed PGCRs are left NULL, and the History Crawl's pick skips
  * them until a PGCR they appear in is stored. The same column migration lives in
  * src/lib/db/schema.ts so fresh/dev DBs get it automatically; ongoing values are
- * maintained by insertFullPGCR. This script is the controlled historical fill.
+ * maintained by insertFullPGCR, and filled for a new player by upsertPlayer and
+ * bulkUpsertPlayers. This script is the controlled historical fill.
  */
 import 'dotenv/config';
 import type Database from 'better-sqlite3';

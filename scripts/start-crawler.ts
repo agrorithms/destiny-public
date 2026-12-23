@@ -92,8 +92,9 @@ async function main() {
     const playerCount = getPlayerCount();
     if (playerCount === 0) {
         console.error('[ERROR] No players in the database!');
-        console.error('Run the discovery tool first to seed players:');
-        console.error('  npx tsx scripts/discover.ts\n');
+        console.error('Run the discovery tool to seed players, then fill in when each last raided:');
+        console.error('  npx tsx scripts/discover.ts');
+        console.error('  npm run backfill-last-seen\n');
         process.exit(1);
     }
 

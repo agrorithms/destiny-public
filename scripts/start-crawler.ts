@@ -16,7 +16,7 @@ const CRAWLER_CONFIG = {
     enableActiveSessionPolling: process.env.CRAWLER_ENABLE_ACTIVE_SESSION_POLLING !== 'false',
     activeSessionIntervalMs: parseInt(process.env.CRAWLER_ACTIVE_SESSION_INTERVAL_MS || '120000', 10), // 2 minutes
     cleanupIntervalMs: 1800000, // 30 minutes
-    cleanupMaxAgeHours: parseInt(process.env.CRAWLER_CLEANUP_MAX_AGE_HOURS || '48', 10),
+    cleanupMaxAgeHours: parseInt(process.env.CRAWLER_CLEANUP_MAX_AGE_HOURS || '720', 10),
     // CRAWLER_HISTORY_WINDOW_HOURS (default 48): the History Crawl picks players who last raided no
     // more than this long before the newest raid the scanner stored. Read in src/lib/crawler/index.ts.
     // CRAWLER_MEMBER_RESOLVE_LIMIT (default 25): max unknown fireteam members resolved to

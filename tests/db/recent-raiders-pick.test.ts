@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { bulkUpsertPlayers, getRecentRaidersToCrawl } from '@/lib/db/queries';
+import { bulkUpsertPlayers, getRecentRaidersToCrawl, upsertPlayer } from '@/lib/db/queries';
+import type { PlayerInfo } from '@/lib/bungie/types';
 import { resetTestDb, testDb } from '../helpers/db';
 import { nowSec, seedPlayer, seedRaider, seedRunEndingAt } from '../helpers/seed';
 
@@ -73,7 +74,10 @@ describe('getRecentRaidersToCrawl', () => {
  * A raid is stored before the players it introduces get a row, so storing it can't set their
  * last_seen_at. Without the fill here a new player stays out of the pick until their next raid.
  */
-describe('last_seen_at after bulkUpsertPlayers', () => {
+describe.each<[string, (player: PlayerInfo) => void]>([
+    ['bulkUpsertPlayers', (player) => bulkUpsertPlayers([player])],
+    ['upsertPlayer', upsertPlayer],
+])('last_seen_at after %s', (_name, addPlayer) => {
     const player = (membershipId: string) => ({ membershipId, membershipType: 3, displayName: membershipId });
     const lastSeen = (membershipId: string) =>
         (testDb().prepare('SELECT last_seen_at FROM players WHERE membership_id = ?').get(membershipId) as { last_seen_at: number | null }).last_seen_at;
@@ -83,7 +87,7 @@ describe('last_seen_at after bulkUpsertPlayers', () => {
         seedRunEndingAt(WINDOW_START + 300, { instanceId: '2', completedBy: ['new', 'other'] });
         seedRunEndingAt(WINDOW_START + 200, { instanceId: '3', completedBy: ['new'] });
         seedRunEndingAt(WINDOW_START + 400, { instanceId: '4', completedBy: ['other'] });
-        bulkUpsertPlayers([player('new')]);
+        addPlayer(player('new'));
         expect(lastSeen('new')).toBe(WINDOW_START + 300);
     });
 
@@ -91,12 +95,12 @@ describe('last_seen_at after bulkUpsertPlayers', () => {
         seedRaider('known', { lastSeenAt: WINDOW_START });
         // The raid that set it has since expired out of the Tracker.
         testDb().prepare('UPDATE players SET last_seen_at = ? WHERE membership_id = ?').run(WINDOW_START + 500, 'known');
-        bulkUpsertPlayers([player('known')]);
+        addPlayer(player('known'));
         expect(lastSeen('known')).toBe(WINDOW_START + 500);
     });
 
     it('stays empty for a new player with no stored raid', () => {
-        bulkUpsertPlayers([player('new')]);
+        addPlayer(player('new'));
         expect(lastSeen('new')).toBeNull();
     });
 });

@@ -90,6 +90,18 @@ function getPlayerUpsertResources(): {
       bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, bungie_global_display_name_code)
   `) as unknown as RunnableStatement;
 
+        // A raid is stored before the players it introduces have a row, so insertFullPGCR's
+        // last_seen_at bump misses them. Only a missing value is filled: a player's newest raid may
+        // have expired out of the Tracker, so what is stored can be older than what they have.
+        const fillLastSeenStmt = db.prepare(`
+    UPDATE players SET last_seen_at = (
+      SELECT MAX(pg.ended_at) FROM pgcr_players pp
+      JOIN pgcrs pg ON pg.instance_id = pp.instance_id
+      WHERE pp.membership_id = players.membership_id
+    )
+    WHERE membership_id = ? AND last_seen_at IS NULL
+  `);
+
         const stmt = playerUpsertStmt;
         if (!stmt) {
             throw new Error('Failed to initialize player upsert statement');
@@ -114,6 +126,7 @@ function getPlayerUpsertResources(): {
                     p.bungieGlobalDisplayName || null,
                     p.bungieGlobalDisplayNameCode ?? null
                 );
+                fillLastSeenStmt.run(p.membershipId);
             }
             if (skipped > 0) {
                 const sampleSuffix = invalidSamples.length > 0
@@ -676,7 +689,7 @@ export function getRecentRaidersToCrawl(
     if (limit <= 0) return [];
     // Ordered by last_attempt_at, not last_crawled_at: it moves on every attempt, so a player whose
     // crawl failed goes to the back of the line. next_eligible_at holds the failure and privacy backoffs.
-    // Reads the window through idx_players_session_poll and sorts it: see schema.ts.
+    // Which index reads the window: see the players index block in schema.ts.
     return getDb().prepare(`
     SELECT p.membership_id AS membershipId,
            p.membership_type AS membershipType,
@@ -1630,7 +1643,7 @@ function getInsertFullPGCRTransaction(): (pgcrData: InsertFullPGCRData, players:
 
         // Denormalized last_seen_at maintenance: advance to this run's ended_at
         // when newer. No-op for players not yet in the players table (they get
-        // their value once crawled/upserted, defaulting to cold until then).
+        // their value from the upsert that adds them, if that is bulkUpsertPlayers).
         bumpLastSeenStmt = db.prepare(`
     UPDATE players SET last_seen_at = MAX(COALESCE(last_seen_at, 0), ?)
     WHERE membership_id = ?

@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CrawlerConfig } from '@/lib/crawler';
 import { enqueueCrawl, requestHistoryCrawl } from '@/lib/db/queries';
 import { resetMaintenanceState } from '../helpers/bungie-maintenance';
-import { bungieEnvelope, buildInactiveProfile } from '../helpers/bungie-profile-builder';
-import { resetTestDb } from '../helpers/db';
+import { bungieEnvelope, buildActiveProfile, buildInactiveProfile } from '../helpers/bungie-profile-builder';
+import { resetTestDb, testDb } from '../helpers/db';
 import { buildEntry, buildPGCR, buildRaidActivity } from '../helpers/pgcr-builder';
-import { hoursAgo, nowSec, seedPlayer, seedRaider, seedRunEndingAt } from '../helpers/seed';
+import { hoursAgo, nowSec, seedActiveSession, seedPlayer, seedRaider, seedRunEndingAt } from '../helpers/seed';
 
 /**
  * Whose raid history the crawl loop asks Bungie for (ADR 0011): recent raiders in turn, with the
@@ -36,8 +36,8 @@ let historyRequests: Array<{ membershipId: string; count: string | null }>;
 /** A raid Bungie has and the Tracker doesn't: it shows in the history of every player in it. */
 interface UnstoredRaid { instanceId: string; startedAt: number; players: string[] }
 
-/** Bungie knows every player, and has no raid the Tracker is missing unless one is passed. */
-function stubBungie(unstored?: UnstoredRaid): void {
+/** Bungie knows every player, offline unless in `raiding`, and has no raid the Tracker is missing unless one is passed. */
+function stubBungie(unstored?: UnstoredRaid, raiding: string[] = []): void {
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
         const url = String(input);
         const history = HISTORY_URL.exec(url);
@@ -54,7 +54,10 @@ function stubBungie(unstored?: UnstoredRaid): void {
             return Response.json(bungieEnvelope(buildPGCR({ instanceId: unstored.instanceId, period, entries })));
         }
         const profile = PROFILE_URL.exec(url);
-        if (profile) return Response.json(bungieEnvelope(buildInactiveProfile({ membershipId: profile[1] })));
+        if (profile) {
+            const build = raiding.includes(profile[1]) ? buildActiveProfile : buildInactiveProfile;
+            return Response.json(bungieEnvelope(build({ membershipId: profile[1] })));
+        }
         throw new Error(`Unexpected Bungie request in test: ${url}`);
     });
 }
@@ -84,6 +87,7 @@ beforeEach(() => {
     vi.stubEnv('CRAWLER_HOT_RECRAWL_COUNT', undefined);
     vi.stubEnv('CRAWLER_HISTORY_TRICKLE_PER_CYCLE', undefined);
     vi.stubEnv('SCANNER_LAG_THRESHOLD_SEC', undefined);
+    vi.stubEnv('CRAWLER_ACTIVE_SESSION_INITIAL_DELAY_MS', undefined);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 });
 
@@ -295,6 +299,70 @@ describe('queued players', () => {
 
         await runCycles(2);
         expect(askedFor()).toEqual([A]);
+    });
+});
+
+describe('players whose raid session ended', () => {
+    // The session poll runs 30 seconds in, between the first two crawl cycles. A player limit of 0
+    // turns the pick off, so everyone asked about came from the queue.
+    const config = { intervalMs: 60_000, enableActiveSessionPolling: true, maxPlayersPerCycle: 0 };
+
+    /** A Fireteam of two that stopped being seen. */
+    beforeEach(() => {
+        seedPlayer(A);
+        seedPlayer(B);
+        seedActiveSession(A, { roster: [A, B], ageSeconds: 400 });
+    });
+
+    const sessionsLeft = () => testDb().prepare('SELECT membership_id AS id FROM active_sessions').all();
+
+    it('are asked about on the next cycle while the scanner is behind', async () => {
+        seedNewestScannerRaid(1);
+
+        await runCycles(1, config);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(askedFor()).toEqual([A, B]);
+    });
+
+    it('are asked about when the scanner has stored no raid', async () => {
+        await runCycles(1, config);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(askedFor()).toEqual([A, B]);
+    });
+
+    it('are left to the scanner while it keeps up, and their session still goes', async () => {
+        seedNewestScannerRaid(0);
+
+        await runCycles(1, config);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(askedFor()).toEqual([]);
+        expect(sessionsLeft()).toEqual([]);
+    });
+
+    it.each([['behind', 1, [A]], ['keeping up', 0, []]])(
+        'who left a Fireteam still raiding follow the same rule, with the scanner %s',
+        async (_, hours, asked) => {
+            seedNewestScannerRaid(hours);
+            stubBungie(undefined, [B]);
+
+            await runCycles(1, config);
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(askedFor()).toEqual(asked);
+            expect(sessionsLeft()).toEqual([{ id: B }]);
+        }
+    );
+
+    it('are still asked about when the scanner catches up after they were queued', async () => {
+        seedNewestScannerRaid(1);
+
+        await runCycles(1, config);
+        await vi.advanceTimersByTimeAsync(35_000);
+        expect(sessionsLeft()).toEqual([]);
+        expect(askedFor()).toEqual([]);
+
+        seedRunEndingAt(nowSec(), { instanceId: '17000000009', source: 'scanner', completedBy: ['1'] });
+        await vi.advanceTimersByTimeAsync(25_000);
+        expect(askedFor()).toEqual([A, B]);
     });
 });
 

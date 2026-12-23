@@ -221,7 +221,7 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
     const allTasks = [...queuedPlayers, ...pickedPlayers];
 
     if (allTasks.length === 0) {
-        console.log('⚠️ No players to crawl: none queued, and none eligible who raided recently. On a new database, run the discovery tool first.');
+        console.log('⚠️ No players to crawl: none queued, and none eligible who raided recently. On a new database, run the discovery tool, then `npm run backfill-last-seen`.');
         return { playersCrawled: 0, newPGCRs: 0, newPlayersDiscovered: 0 };
     }
 

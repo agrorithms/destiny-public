@@ -148,6 +148,32 @@ export function seedPlayer(
     });
 }
 
+let raidersSeeded = 0;
+
+/**
+ * A Tracked Player whose newest stored raid ended at `lastSeenAt` (Unix seconds), which is what sets
+ * `last_seen_at`. The rest is crawl scheduling state, set directly: the crawler's own writer stamps
+ * the current time, and a test needs times that differ.
+ */
+export function seedRaider(
+    membershipId: string,
+    options: { lastSeenAt: number; lastAttemptAt?: number; nextEligibleAt?: number; active?: boolean }
+): void {
+    raidersSeeded += 1;
+    seedPlayer(membershipId);
+    const activityDurationSeconds = 1800;
+    seedRun({
+        instanceId: `${18_000_000_000 + raidersSeeded}`,
+        source: 'crawler',
+        period: options.lastSeenAt - activityDurationSeconds,
+        activityDurationSeconds,
+        completedBy: [membershipId],
+    });
+    getDb()
+        .prepare('UPDATE players SET last_attempt_at = ?, next_eligible_at = ?, is_active = ? WHERE membership_id = ?')
+        .run(options.lastAttemptAt ?? 0, options.nextEligibleAt ?? null, options.active === false ? 0 : 1, membershipId);
+}
+
 /**
  * A known player the crawler is holding off because their profile was private when it last
  * looked: a `players` row in session privacy backoff for the next hour. No production writer

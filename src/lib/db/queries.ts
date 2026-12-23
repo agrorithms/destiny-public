@@ -736,6 +736,15 @@ export function getPlayersInColdBucket(
   `).all(warmCutoffUnix, excludeJson, limit) as PlayerInfo[];
 }
 
+export function getRecentRaidersToCrawl(
+    seenSinceUnix: number,
+    limit: number,
+    excludeIds: string[]
+): PlayerInfo[] {
+    void seenSinceUnix; void limit; void excludeIds;
+    return [];
+}
+
 export interface PlayerSearchResult {
     membershipId: string;
     membershipType: number;

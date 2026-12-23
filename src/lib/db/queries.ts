@@ -59,10 +59,12 @@ type SqlValue = string | number | null;
 // Pure, so it lives where the browser can import it too (#9001); re-exported for the callers here.
 export { formatBungieDisplayName, type BungieDisplayNameParts } from '../bungie/display-name';
 
-let playerUpsertDbRef: ReturnType<typeof getDb> | null = null;
-let playerUpsertStmt: RunnableStatement | null = null;
-let fillLastSeenStmt: RunnableStatement | null = null;
-let bulkUpsertPlayersTx: ((players: PlayerInfo[]) => void) | null = null;
+// Prepared once per connection; `db` is the one they belong to.
+let playerUpserts: {
+    db: ReturnType<typeof getDb>;
+    upsertOne: (player: PlayerInfo) => void;
+    bulkTx: (players: PlayerInfo[]) => void;
+} | null = null;
 
 let pgcrInsertDbRef: ReturnType<typeof getDb> | null = null;
 let insertPGCRStmt: RunnableStatement | null = null;
@@ -74,42 +76,42 @@ function isValidMembershipType(type: unknown): boolean {
     return VALID_MEMBERSHIP_TYPES.has(Number(type));
 }
 
-function getPlayerUpsertResources(): {
-    upsertStmt: RunnableStatement;
-    fillStmt: RunnableStatement;
-    bulkTx: (players: PlayerInfo[]) => void;
-} {
+function getPlayerUpserts(): NonNullable<typeof playerUpserts> {
     const db = getDb();
 
-    if (!playerUpsertStmt || !fillLastSeenStmt || !bulkUpsertPlayersTx || playerUpsertDbRef !== db) {
-        playerUpsertDbRef = db;
-        playerUpsertStmt = db.prepare(`
+    if (playerUpserts?.db !== db) {
+        const upsertStmt = db.prepare(`
     INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code)
     VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(membership_id) DO UPDATE SET
       display_name = excluded.display_name,
       bungie_global_display_name = COALESCE(excluded.bungie_global_display_name, bungie_global_display_name),
       bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, bungie_global_display_name_code)
-  `) as unknown as RunnableStatement;
+  `);
 
         // A raid is stored before the players it introduces have a row, so insertFullPGCR's
         // last_seen_at bump misses them. Only a missing value is filled: a player's newest raid may
         // have expired out of the Tracker, so what is stored can be older than what they have.
-        fillLastSeenStmt = db.prepare(`
+        const fillLastSeenStmt = db.prepare(`
     UPDATE players SET last_seen_at = (
       SELECT MAX(pg.ended_at) FROM pgcr_players pp
       JOIN pgcrs pg ON pg.instance_id = pp.instance_id
       WHERE pp.membership_id = players.membership_id
     )
     WHERE membership_id = ? AND last_seen_at IS NULL
-  `) as unknown as RunnableStatement;
+  `);
 
-        const stmt = playerUpsertStmt;
-        const fillStmt = fillLastSeenStmt;
-        if (!stmt || !fillStmt) {
-            throw new Error('Failed to initialize player upsert statements');
-        }
-        bulkUpsertPlayersTx = db.transaction((players: PlayerInfo[]) => {
+        const upsertOne = (player: PlayerInfo): void => {
+            upsertStmt.run(
+                player.membershipId,
+                player.membershipType,
+                player.displayName,
+                player.bungieGlobalDisplayName || null,
+                player.bungieGlobalDisplayNameCode ?? null
+            );
+            fillLastSeenStmt.run(player.membershipId);
+        };
+        const bulkTx = db.transaction((players: PlayerInfo[]) => {
             let skipped = 0;
             const invalidSamples: string[] = [];
             const SAMPLE_LIMIT = 5;
@@ -122,14 +124,7 @@ function getPlayerUpsertResources(): {
                     continue;
                 }
 
-                stmt.run(
-                    p.membershipId,
-                    p.membershipType,
-                    p.displayName,
-                    p.bungieGlobalDisplayName || null,
-                    p.bungieGlobalDisplayNameCode ?? null
-                );
-                fillStmt.run(p.membershipId);
+                upsertOne(p);
             }
             if (skipped > 0) {
                 const sampleSuffix = invalidSamples.length > 0
@@ -138,17 +133,10 @@ function getPlayerUpsertResources(): {
                 console.log(`  ⚠️ Skipped ${skipped} players with invalid membership types${sampleSuffix}`);
             }
         });
+        playerUpserts = { db, upsertOne, bulkTx };
     }
 
-    if (!playerUpsertStmt || !fillLastSeenStmt || !bulkUpsertPlayersTx) {
-        throw new Error('Failed to initialize player upsert resources');
-    }
-
-    return {
-        upsertStmt: playerUpsertStmt,
-        fillStmt: fillLastSeenStmt,
-        bulkTx: bulkUpsertPlayersTx,
-    };
+    return playerUpserts;
 }
 
 
@@ -157,20 +145,11 @@ function getPlayerUpsertResources(): {
 // =====================
 
 export function upsertPlayer(player: PlayerInfo): void {
-    const { upsertStmt, fillStmt } = getPlayerUpsertResources();
-    upsertStmt.run(
-        player.membershipId,
-        player.membershipType,
-        player.displayName,
-        player.bungieGlobalDisplayName || null,
-        player.bungieGlobalDisplayNameCode ?? null
-    );
-    fillStmt.run(player.membershipId);
+    getPlayerUpserts().upsertOne(player);
 }
 
 export function bulkUpsertPlayers(players: PlayerInfo[]): void {
-    const { bulkTx } = getPlayerUpsertResources();
-    bulkTx(players);
+    getPlayerUpserts().bulkTx(players);
 }
 
 /** Return the subset of the given membershipIds that already exist in the players table. */

@@ -26,7 +26,7 @@ import manifest from './gos-10k-manifest.json';
 
 export const ARCHIVE_DB_PATH = process.env.GOS10K_ARCHIVE_DB_PATH
     ? path.resolve(process.env.GOS10K_ARCHIVE_DB_PATH)
-    : path.join(process.cwd(), 'data', 'gos-10k.db');
+    : path.join(/* turbopackIgnore: true */ process.cwd(), 'data', 'gos-10k.db');
 
 // Same per-entrypoint module-copy reason as the Tracker's GLOBAL_DB_KEY: a Next
 // production build instantiates this module once per server entrypoint, so a bare

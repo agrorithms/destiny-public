@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { formatBungieDisplayName } from '@/lib/db/queries';
 import { getAllRaidDefinitions } from '@/lib/bungie/manifest';
 import { getDb, isDatabaseMaintenanceError } from '@/lib/db';
+import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { getActivityDisplayName } from '@/lib/utils/activity';
 import { isLikelyMembershipId } from '@/lib/active-session/roster';
 import {
@@ -57,6 +58,19 @@ function parsePartyMembers(rawJson: string | null): ParsedPartyMember[] {
     }
 }
 
+/** No sessions, because none can be read or checked right now. Not that they ended. */
+function maintenanceResponse(raidKey: string | undefined, message: string) {
+    return withNoStore(NextResponse.json({
+        raidKey: raidKey || 'all',
+        count: 0,
+        total: 0,
+        shown: 0,
+        sessions: [],
+        maintenance: true,
+        message,
+    }));
+}
+
 export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
 
@@ -84,6 +98,17 @@ export async function GET(request: NextRequest) {
     }
 
     try {
+        // Polling stops for a Maintenance Pause, so the stored sessions are frozen, not live. The rows
+        // stay for the first poll after it to re-check. A quiesce is left to the catch below: its
+        // message wins, because the closed database is what limits the site then.
+        const maintenance = getBungieMaintenanceStatus();
+        if (maintenance.active && !maintenance.dbQuiesceActive) {
+            return maintenanceResponse(
+                raidKey,
+                "Bungie's API is down for maintenance, so live fireteams can't be checked. They'll be listed here again once it's back."
+            );
+        }
+
         // Dedupe into fireteams FIRST, then enrich only the survivors. Enriching before dedupe
         // meant looking up names for ~6000 membership ids to render ~250 cards, and pushed the
         // IN(...) clause toward SQLite's bind-parameter ceiling.
@@ -200,15 +225,10 @@ export async function GET(request: NextRequest) {
         }), 10, 30);
     } catch (error) {
         if (isDatabaseMaintenanceError(error)) {
-            return withNoStore(NextResponse.json({
-                raidKey: raidKey || 'all',
-                count: 0,
-                total: 0,
-                shown: 0,
-                sessions: [],
-                maintenance: true,
-                message: 'Database maintenance is in progress. Active sessions are temporarily unavailable.',
-            }));
+            return maintenanceResponse(
+                raidKey,
+                'Database maintenance is in progress. Active sessions are temporarily unavailable.'
+            );
         }
 
         console.error('[ERROR] Active sessions query failed:', error);

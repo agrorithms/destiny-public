@@ -93,6 +93,11 @@ Cloudflare **bypass the edge cache entirely**, destroying the 15s edge caching t
 provide. The origin header and the cache rule have to be designed together; changing one in
 isolation fights the other.
 
+**2026-12-23:** `/api/live-stats` now sends `no-store`, but only while a maintenance flag is set, so
+that no cached copy keeps the maintenance banner up after it ends. Healthy answers keep
+`s-maxage=15`, so the edge still caches them, and the 15s in-process memo still limits database
+reads in both cases.
+
 `export const dynamic = 'force-dynamic'` was reverted for a different reason: it was never the
 problem. Next.js 15+ does not cache GET route handlers by default, and prod was measurably dynamic
 already. Harmless, but it would have been misleading documentation of a cause that wasn't real.

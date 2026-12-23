@@ -7,7 +7,7 @@ import './globals.css';
 import PlayerSearch from '@/components/PlayerSearch';
 import StatsBar from '@/components/StatsBar';
 import ThemeToggle from '@/components/ThemeToggle';
-import BungieMaintenanceAlert from '@/components/BungieMaintenanceAlert';
+import MaintenanceBanner from '@/components/MaintenanceBanner';
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://destinyfarmfinder.qzz.io';
 
@@ -97,7 +97,7 @@ export default function RootLayout({
           </div>
           <StatsBar />
         </nav>
-        <BungieMaintenanceAlert />
+        <MaintenanceBanner />
         <main className="max-w-7xl mx-auto px-4 py-6 w-full flex-1">
           {children}
         </main>

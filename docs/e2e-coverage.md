@@ -45,6 +45,7 @@ Playwright flows:
 - The `/activity` per-raid Provisional estimate — a dashed segment in the bottom panel for a raid with enough history and none for one without, joined on to its last counted point and stopping before the shade the two panels share, the note naming the raids with no estimate, the tooltip line `estimate, still arriving` or `no estimate` over an estimated step, one marker through both panels, the dashed segment and the note with JavaScript off, and the note and a five-raid estimate tooltip at phone width
 - The `/activity` Scope links — All / Fresh / Full Clears each setting `?scope=` (left out for All) and redrawing the total line, each link's tooltip and the intro following the scope, the scope surviving a range switch, a reload and a raid pick, picked raids surviving a scope switch, an unreadable or repeated scope read as All Attempts with no redirect, the default raids following the scope, a raid estimated under All with no estimate under Full Clears and the note naming it, the links with JavaScript off, and both rows of links at phone width
 - The `/activity` Raid Stats tab — the Raids in Progress | Raid Stats strip with `?view=stats` held across a reload and an unreadable or repeated view showing the chart, the range and scope links keeping the tab, the raids dropped on a tab switch and a stats link with raids redirected clean (also with JavaScript off), a scope switch moving KDA and Classes and leaving Clear Time alone, the too-few card, the 30-day line replacing the scope links under every scope with the chart tab keeping the scope, maintenance on a cold 24-hour stats tab through `withDbQuiesced` (first in its file, and it says so if not), a warm tab with JavaScript off in the first HTML with no skeleton, at 7 days and at 30 days with its Full Clears only line, and the strip and a card at 360px, with the empty state proven in Vitest only
+- The site-wide maintenance banner at phone width — during a Maintenance Pause the Bungie message, with `/active-sessions` showing its own maintenance message and no fireteams, and the fireteams listed again on the first fetch after it ends; during a Downtime Cleanup the Tracker's own message, with no mention of Bungie
 - The profile page's poll request — a raiding player's id and type posted to `profile-viewed` with no other field than the `poll`/`history` flags, the viewed player's history crawl queued in the same single request (and `poll:false` alone for a player with no raid and no session, `history:false` for an account-wide-private player, nothing at all for one with nothing stored), a private player found through a teammate also naming that teammate (polled, never crawled), a stored session with no live activity still asking, a 429 or a lost request leaving the card as it was, and a viewed raiding player with no row listed on `/active-sessions` after one poll cycle (run in the test process against the fixture Tracker)
 
 Caveats:
@@ -189,7 +190,7 @@ spelled out in the `seedFireteams` docblock in `e2e/support/seed-world.ts`.
 - **One fixture player namespace per spec file *that seeds*.** Specs which seed
   active sessions own a numeric prefix (`81` = active-sessions-cap, `82` =
   player-names, `83` = profile-live-card (was client-write-verify), `84` = profile-roster-names
-  (was client-write-resolve), `85` = players-api-guard (was client-write-guard), `86` = active-sessions-order, `87` = active-sessions-list, `88` = active-sessions-expand, `89` = active-sessions-collapse, `90` = active-sessions-copy, `91` = active-sessions-size; `92` is the seed world's own activity runs, for `/activity`) applied to both membership ids and display names, so no two specs
+  (was client-write-resolve), `85` = players-api-guard (was client-write-guard), `86` = active-sessions-order, `87` = active-sessions-list, `88` = active-sessions-expand, `89` = active-sessions-collapse, `90` = active-sessions-copy, `91` = active-sessions-size, `93` = maintenance-banner; `92` is the seed world's own activity runs, for `/activity`) applied to both membership ids and display names, so no two specs
   can collide on the `active_sessions` primary key or produce two players with the
   same rendered `Name#Code`. Read-only specs (`leaderboard`, `theme`) share the
   static world deliberately — there is nothing to collide on, and duplicating the
@@ -277,8 +278,8 @@ Nothing here was attempted. It was scoped out, not found to be hard.
    `next start` on 3100 and nothing will report it.
 
 8. **Everything else from the session's shortlist**: API error and empty states,
-   `BungieMaintenanceAlert`, freshness timestamps re-rendering (via Playwright's
-   clock API), calm updates on `/active-sessions`, `PlayerSearch` debounce, admin
+   ~~`BungieMaintenanceAlert`~~ (done, #9043: now `MaintenanceBanner`), freshness
+   timestamps re-rendering (via Playwright's clock API), calm updates on `/active-sessions`, `PlayerSearch` debounce, admin
    auth, a mobile-viewport pass, the OG image route, an accessibility smoke pass
    (`RaidMultiSelect` is a known first finding — see §4).
 
@@ -3320,3 +3321,34 @@ Both reverted; green at HEAD.
   (`tests/routes/profile-viewed.test.ts`, `tests/db/history-crawl-requests.test.ts`,
   `src/lib/http/history-crawl-limits.test.ts`) pins them; the page ignores every answer.
 - The crawler draining `crawl_queue` after a view: `tests/crawler/`'s concern, unchanged.
+
+## 2026-12-23 — #9043 the maintenance banner, and Active Sessions during a Maintenance Pause
+
+`e2e/maintenance-banner.spec.ts` — **new**, two specs at 360px, one new flow. Nothing is stubbed: the
+spec writes the maintenance state beside the e2e Tracker with `recordBungieMaintenancePause` and
+`withDbQuiesced`, and the server reads it. `afterEach` clears it, and the live-stats route no longer
+keeps the flags for 15 seconds, so no later spec sees a banner.
+
+1. **During a Maintenance Pause** the banner blames Bungie, `/active-sessions` shows its maintenance
+   message and neither the seeded fireteam nor the empty state, and `expectNoOverflow` holds. Once the
+   pause is over, Refresh lists the fireteam again, and after a reload the banner is gone.
+2. **During a Downtime Cleanup** the banner names the Tracker's own database, nothing on the page
+   mentions Bungie's maintenance, and `expectNoOverflow` holds.
+
+**Bite proof.** The red run was against the build from before the change (`playwright test
+e2e/maintenance-banner.spec.ts`): both specs failed on their banner's text. Both pages showed the old
+"Bungie API is temporarily disabled" line, and the paused one still listed the fireteam. That run
+stopped at the banner, so one break covers the rest of the first spec:
+
+| Break | Spec that failed |
+| --- | --- |
+| the pause check in `/api/active-sessions` made to apply only during a quiesce | 1, on the Active Sessions message |
+
+Reverted; green on the new build, with the three specs that use the `serveMaintenance` stub.
+
+### What is still NOT covered
+
+- Which message wins when both hold: Vitest (`src/components/maintenance-banner.test.ts`).
+- The banner arriving or leaving on the page's own 30-second poll: the spec loads and reloads.
+- The other places that show stored sessions (the nav strip's count, the share cards, a profile's
+  live card) are unchanged during a pause.

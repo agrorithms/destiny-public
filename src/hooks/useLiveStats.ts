@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 
 // Single shared poller for /api/live-stats: however many components subscribe
-// (StatsBar, BungieMaintenanceAlert), the tab makes one request per
+// (StatsBar, MaintenanceBanner), the tab makes one request per
 // interval. Polling pauses entirely while the tab is hidden and resumes with an
 // immediate fetch when it becomes visible again.
 
@@ -14,6 +14,7 @@ export interface LiveStats {
     activeRaidSessions: number;
     bungieMaintenanceActive?: boolean;
     dbQuiesceActive?: boolean;
+    /** The route found the database closed, so the counts above are placeholders. */
     maintenance?: boolean;
 }
 

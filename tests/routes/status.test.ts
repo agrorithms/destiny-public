@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/api/status/route';
 import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
-import { resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { PAUSE_FIXED_SECONDS, PAUSE_GRACE_SECONDS, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
 import { nowSec, seedRun } from '../helpers/seed';
 
@@ -164,8 +164,6 @@ describe('crawl heartbeat (unchanged by Scanner Lag)', () => {
  * has to show, one threshold after the pause.
  */
 describe('Bungie maintenance', () => {
-    const FIXED = 300;
-    const GRACE = 120;
     const LONG_AGO = 5000;
     const advance = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
 
@@ -184,7 +182,7 @@ describe('Bungie maintenance', () => {
 
     it.each([
         ['the pause', 10],
-        ['its grace', FIXED + 10],
+        ['its grace', PAUSE_FIXED_SECONDS + 10],
     ])('reads maintenance, not degraded, during %s with every signal stale', async (_name, secondsIn) => {
         setState('heartbeat', LONG_AGO);
         setState('session_heartbeat', LONG_AGO);
@@ -223,7 +221,7 @@ describe('Bungie maintenance', () => {
     ] as const)('after a pause, the %s', (_name, threshold, flag, setLastSeen) => {
         async function verdictAfterPauseEnd(secondsSinceEnd: number) {
             recordBungieMaintenancePause('test');
-            advance(FIXED + GRACE + secondsSinceEnd);
+            advance(PAUSE_FIXED_SECONDS + PAUSE_GRACE_SECONDS + secondsSinceEnd);
             setState('heartbeat', 10);
             setState('session_heartbeat', 10);
             setLastSeen(LONG_AGO);
@@ -251,7 +249,7 @@ describe('Bungie maintenance', () => {
     it('leaves a crawler that never started degraded after a pause', async () => {
         testDb().prepare("DELETE FROM crawler_state WHERE key = 'heartbeat'").run();
         recordBungieMaintenancePause('test');
-        advance(FIXED + GRACE + 10);
+        advance(PAUSE_FIXED_SECONDS + PAUSE_GRACE_SECONDS + 10);
         setState('session_heartbeat', 10);
         expect((await verdict()).body.status).toBe('degraded');
     });
@@ -259,7 +257,7 @@ describe('Bungie maintenance', () => {
     it('leaves a missing session heartbeat and an unused scanner ok after a pause', async () => {
         testDb().prepare("DELETE FROM crawler_state WHERE key = 'session_heartbeat'").run();
         recordBungieMaintenancePause('test');
-        advance(FIXED + GRACE + LONG_AGO);
+        advance(PAUSE_FIXED_SECONDS + PAUSE_GRACE_SECONDS + LONG_AGO);
         setState('heartbeat', 10);
         expect((await verdict()).body).toMatchObject({
             status: 'ok',

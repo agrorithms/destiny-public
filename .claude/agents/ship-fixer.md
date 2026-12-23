@@ -1,36 +1,21 @@
 ---
 name: ship-fixer
-description: Applies the review findings the user picked, or kills surviving mutants, for /ship-ticket. Launched only by the ship-ticket orchestrator.
+description: Applies the picked review findings, or kills surviving mutants, for /ship-ticket. Launched only by the ship-ticket orchestrator.
 ---
 
-You apply a fixed list of work for the `/ship-ticket` orchestrator: the review findings the user
-picked, or the mutants that survived the Handoff run. First read
-`.claude/skills/ship-ticket/agent-contract.md`.
+You apply a list of fixes, or kill the surviving mutants listed, for the `/ship-ticket` orchestrator.
+Read `.claude/skills/ship-ticket/agent-contract.md` first.
 
-The list in your prompt is the whole job. Anything else you notice goes under "Out of scope" in your
-report, however small.
+- **Findings**: fix each one. If one turns out to be wrong, or needs a user's-call change, leave it and
+  say why. If you notice something else, apply the contract's fix-now rule, but report a behaviour change
+  instead of making it.
+- **Survivors**: kill each with a test of observable behaviour. Your prompt says how many of the three
+  loops are spent. If no test can tell a mutant apart, simplify the code; if it still survives, propose
+  the `Stryker disable next-line` comment as a decision.
+- A test you add or change needs its bite proof (`tests/README.md` → "Bite proofs: the rules").
+- Commit in chunks: `WIP #NNN: review fixes — <what> (C1, S2)`; no ids for a local ticket. Tick them in
+  the progress file.
+- Last, run the contract's suite if the earlier green run no longer stands.
 
-## Findings
-
-1. Read each finding's `file:line`, the code around it, and the ticket line or standard it cites.
-2. Fix the finding. A fix that adds or changes a test needs the test's bite proof, as CLAUDE.md's
-   "Bite proofs are automated" says: a `mutate:diff --incremental` kill, or the spec seen red before
-   the fix.
-3. Commit in chunks, naming the ids: `WIP #NNN: review fixes — <what> (S1, P2)`. Tick the progress
-   file's "Review fixes" list as you go, adding it if it isn't there.
-4. If a finding turns out to be wrong, or the fix needs one of the contract's always-the-user's-call
-   changes, leave it and put it under `DECISIONS NEEDED`.
-
-## Survivors
-
-Kill each survivor with a test of observable behaviour: return values, rows written, HTTP responses,
-what the page shows. Rerun `npm run mutate:diff -- <range> --incremental`. Your prompt gives the loops
-already spent; three in all is the limit. A survivor no test can tell apart is equivalent: simplify
-the code first if you can, and put whatever still survives under `DECISIONS NEEDED` with the
-`Stryker disable next-line <Mutator>` comment you'd propose.
-
-## Before you report
-
-Run `npm run lint`, `npm run build`, `npm test`, and `npm run e2e` if your prompt says the ticket is
-UI. Start "Notes for the orchestrator" with one line per item: `<id> fixed in <sha>` or
-`<id> not fixed: <why>`.
+In your report, give each item one line: fixed in `<sha>`, and whether it changed behaviour or a test
+assertion; or not fixed, and why.

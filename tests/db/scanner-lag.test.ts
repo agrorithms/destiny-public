@@ -3,7 +3,7 @@ import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
 import { getNewestScannerRaidEndedAt } from '@/lib/db/queries';
 import { getScannerLag } from '@/lib/scanner-lag';
 import { getStatusStats } from '@/lib/system-stats';
-import { resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { PAUSE_FIXED_SECONDS, PAUSE_GRACE_SECONDS, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { resetTestDb } from '../helpers/db';
 import { nowSec, seedRun } from '../helpers/seed';
 
@@ -91,8 +91,6 @@ describe('getStatusStats().secondsSinceScannerRaid', () => {
  * so without the pause it would call every outage a stopped scanner.
  */
 describe('getScannerLag', () => {
-    const FIXED = 300;
-    const GRACE = 120;
     const advance = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
 
     beforeEach(() => {
@@ -119,21 +117,21 @@ describe('getScannerLag', () => {
         expect(getScannerLag()).toMatchObject({ seconds: 0, overThreshold: false });
 
         // The crawl loop runs again in the grace: an API that may still be down must not get full rate.
-        advance(FIXED + 10);
+        advance(PAUSE_FIXED_SECONDS + 10);
         expect(getScannerLag()).toMatchObject({ seconds: 0, overThreshold: false });
     });
 
     it('counts from the end of the pause once it is over, and leaves the raw age alone', () => {
         seedEndingAt('scanner', nowSec() - 5000 - DURATION);
         recordBungieMaintenancePause('test');
-        advance(FIXED + GRACE + 30);
+        advance(PAUSE_FIXED_SECONDS + PAUSE_GRACE_SECONDS + 30);
         expect(getScannerLag()).toMatchObject({ seconds: 30, overThreshold: false });
-        expect(getStatusStats().secondsSinceScannerRaid).toBe(5000 + FIXED + GRACE + 30);
+        expect(getStatusStats().secondsSinceScannerRaid).toBe(5000 + PAUSE_FIXED_SECONDS + PAUSE_GRACE_SECONDS + 30);
     });
 
     it('counts from the newest raid when that ended after the pause', () => {
         recordBungieMaintenancePause('test');
-        advance(FIXED + GRACE + 5000);
+        advance(PAUSE_FIXED_SECONDS + PAUSE_GRACE_SECONDS + 5000);
         seedEndingAt('scanner', nowSec() - 40 - DURATION);
         expect(getScannerLag().seconds).toBe(40);
     });

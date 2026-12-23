@@ -4,9 +4,9 @@ import { expect, type Page } from '@playwright/test';
  * Driving /active-sessions through its data: Refresh, and a maintenance response.
  *
  * Extracted because the expand spec (#158) and the collapse spec (#159) each carried a
- * word-for-word copy of both. Two specs prove that page state survives a maintenance response
- * (open rows, collapsed sections). If their stubs drifted apart, one could be stubbing a
- * response the page no longer treats as maintenance.
+ * word-for-word copy of both. Three specs prove that page state survives a maintenance response
+ * (open rows, collapsed sections, and collapsed sections as the size chips change). If their
+ * stubs drifted apart, one could be stubbing a response the page no longer treats as maintenance.
  *
  * A separate file from fireteam-rows.ts, which only builds locators, and from viewport.ts,
  * which only measures layout: these act on the page. Playwright-only, so it imports from
@@ -42,10 +42,10 @@ export async function refreshSessions(page: Page): Promise<void> {
  * fetch and its handling of the response are what run. {@link endMaintenance} lets the real
  * API answer again.
  *
- * This stubs one of our own API routes, which ADR 0004 otherwise forbids in the browser
- * suite. It is the one exception the ADR's 2026-10-15 amendment allows: the e2e server can't
- * be put into maintenance, so a stub is the only way to get this response. Anything the
- * server *can* be driven into is seeded instead (see `endFireteams` in seed-world.ts).
+ * This stubs one of our own API routes, which ADR 0004 otherwise forbids in the browser suite.
+ * It no longer has to: a spec can put the e2e server into this state for real, as
+ * maintenance-banner.spec.ts does. The stub stays for the three specs that use it (expand,
+ * collapse, size) until #247 decides whether they move. Don't add another use.
  */
 export async function serveMaintenance(page: Page): Promise<void> {
     await page.route(isSessionsRequest, (route) => route.fulfill({

@@ -6,7 +6,6 @@ import {
     getDbStatsLite,
     drainCrawlQueue,
     deleteCrawlQueueRows,
-    getNewestScannerRaidEndedAt,
     getRecentRaidersToCrawl,
     recordSessionSnapshot,
 } from '../db/queries';
@@ -19,6 +18,8 @@ import {
 } from './active-sessions';
 import { getDb } from '../db';
 import { envCount } from '../env';
+import { getScannerLag, isScannerBehind } from '../scanner-lag';
+import { getStatusStats } from '../system-stats';
 import { processWithConcurrency } from '../utils/concurrent';
 import {
     isBungieSystemDisabledError,
@@ -80,7 +81,10 @@ function incrementSessionWatchdogTrips(): void {
 
 export interface CrawlerConfig {
     intervalMs: number;
+    /** Recent raiders picked per cycle while the scanner is behind. */
     maxPlayersPerCycle: number;
+    /** The same while it keeps up; never more than `maxPlayersPerCycle`. */
+    historyTricklePerCycle: number;
     crawlConcurrency: number;
     enableActiveSessionPolling: boolean;
     activeSessionIntervalMs: number;
@@ -110,6 +114,7 @@ export interface CrawlerConfig {
 const DEFAULT_CONFIG: CrawlerConfig = {
     intervalMs: parseInt(process.env.CRAWLER_INTERVAL_MS || '90000', 10),
     maxPlayersPerCycle: parseInt(process.env.CRAWLER_MAX_PLAYERS_PER_CYCLE || '50', 10),
+    historyTricklePerCycle: envCount('CRAWLER_HISTORY_TRICKLE_PER_CYCLE', 3),
     crawlConcurrency: parseInt(process.env.CRAWLER_CONCURRENCY || '5', 10),
     enableActiveSessionPolling: true,
     activeSessionIntervalMs: parseInt(process.env.CRAWLER_ACTIVE_SESSION_INTERVAL_MS || '120000', 10), // 2 minutes
@@ -155,6 +160,8 @@ const DEFAULT_CONFIG: CrawlerConfig = {
 
 let isRunning = false;
 let shouldStop = false;
+// The last cycle's mode, kept only to log a change; every cycle decides from Scanner Lag alone.
+let scannerWasBehind: boolean | undefined;
 const activeSessionInitialDelayMs = parseInt(process.env.CRAWLER_ACTIVE_SESSION_INITIAL_DELAY_MS || '30000', 10);
 
 // Hard ceiling on a single active-session poll. A rare Bungie request can hang past its
@@ -179,7 +186,8 @@ class PollWatchdogError extends Error {
 /**
  * Run a single crawl cycle:
  * 1. Drain crawl_queue (additional budget, capped).
- * 2. Pick recent raiders, the one attempted longest ago first (ADR 0011).
+ * 2. Pick recent raiders, the one attempted longest ago first: the full rate while the scanner is
+ *    behind, a trickle while it keeps up (ADR 0011).
  * 3. Crawl all players concurrently, queued ones first.
  * 4. Clean up processed queue rows.
  */
@@ -207,16 +215,29 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
     }));
 
     // --- Step 2: Pick recent raiders ---
+    const stats = getStatusStats();
+    const lag = getScannerLag(stats);
+    const scannerBehind = isScannerBehind(lag);
+    if (scannerWasBehind !== undefined && scannerWasBehind !== scannerBehind) {
+        console.log(
+            `[CRAWLER] History Crawl switched to ${scannerBehind ? 'full rate' : 'the trickle'}: ` +
+            `Scanner Lag is ${lag.seconds === null ? 'unknown, no scanner raid stored' : `${lag.seconds}s`} (threshold ${lag.thresholdSec}s)`
+        );
+    }
+    scannerWasBehind = scannerBehind;
+
     // The window counts back from the newest raid the scanner stored, not from now: in a long
     // outage, "recent" from now would drop the players who were raiding when the scanner stopped.
-    const windowEnd = getNewestScannerRaidEndedAt() ?? Math.floor(Date.now() / 1000);
+    const windowEnd = Math.floor(Date.now() / 1000) - (stats.secondsSinceScannerRaid ?? 0);
     const pickedPlayers = getRecentRaidersToCrawl(
         windowEnd - config.historyWindowHours * 3600,
-        config.maxPlayersPerCycle,
+        scannerBehind
+            ? config.maxPlayersPerCycle
+            : Math.min(config.historyTricklePerCycle, config.maxPlayersPerCycle),
         queueIds
     );
 
-    console.log(`[CRAWLER] Draining ${queuedPlayers.length} players from crawl_queue, picked ${pickedPlayers.length} recent raiders`);
+    console.log(`[CRAWLER] Draining ${queuedPlayers.length} players from crawl_queue, picked ${pickedPlayers.length} recent raiders (${scannerBehind ? 'full rate' : 'trickle'})`);
 
     const allTasks = [...queuedPlayers, ...pickedPlayers];
 
@@ -333,6 +354,7 @@ export async function startCrawler(overrides?: Partial<CrawlerConfig>): Promise<
     console.log('🚀 Starting crawler with config:', {
         intervalMs: config.intervalMs,
         maxPlayersPerCycle: config.maxPlayersPerCycle,
+        historyTricklePerCycle: config.historyTricklePerCycle,
         crawlConcurrency: config.crawlConcurrency,
         historyWindowHours: config.historyWindowHours,
         queueMaxPerCycle: config.queueMaxPerCycle,

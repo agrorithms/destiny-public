@@ -219,15 +219,15 @@ describe('how many recent raiders a cycle takes', () => {
         expect(await nextCycleTakes(intervalMs)).toBe(3);
         expect(switches()).toEqual([]);
         expect(await nextCycleTakes(intervalMs)).toBe(5);
-        expect(switches()).toEqual([expect.stringMatching(/full rate.*\b120\ds/)]);
+        expect(switches()).toEqual([expect.stringMatching(/full rate.*\b1200s/)]);
         expect(await nextCycleTakes(intervalMs)).toBe(5);
         expect(switches()).toHaveLength(1);
 
-        // The scanner catches up just before the next cycle.
+        // The scanner stores a raid ending now, 590 seconds before the next cycle.
         seedRunEndingAt(nowSec(), { instanceId: '17000000009', source: 'scanner', completedBy: ['1'] });
         expect(await nextCycleTakes(intervalMs)).toBe(3);
         expect(switches()).toHaveLength(2);
-        expect(switches()[1]).toMatch(/trickle.*\b[01]s/);
+        expect(switches()[1]).toMatch(/trickle.*\b590s/);
     });
 
     it('is decided by a restarted crawler from the lag alone, whatever it was doing before', async () => {

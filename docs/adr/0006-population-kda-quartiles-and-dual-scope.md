@@ -361,3 +361,8 @@ Rows written before the fold are not repaired; they age out within the same 30 d
 of what was lost is measured after deploy, not by refetching: the non-finishing share in
 multi-Entry Full Clears was 21.1% against 10.5% in single-Entry ones, and the fold should bring
 the first toward the second on new rows.
+
+**Measured (2026-12-21)**, on prod over Full Clears ended since 2026-11-24 09:00 EST: the
+non-finishing share is 11.4% in multi-Entry PGCRs (98,937 Player-Runs) against 9.5% in
+single-Entry ones (557,208). The gap fell from 10.6 points to 1.9, so it was mostly lost
+Completions.

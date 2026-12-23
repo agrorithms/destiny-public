@@ -276,8 +276,8 @@ export function initializeSchema(db: Database.Database): void {
     // The History Crawl's pick (getRecentRaidersToCrawl) reads a last_seen_at range and sorts it by
     // last_attempt_at. Any index led by last_seen_at serves it at the same cost, and which one the
     // planner takes depends on its statistics: idx_players_session_poll below, or
-    // idx_players_last_seen. Measured on a prod-sized copy (x86): about 75 ms for a 48-hour range,
-    // about 115 ms for 100 hours.
+    // idx_players_last_seen. idx_players_last_seen_attempt was never the one taken. Measured on a
+    // prod-sized copy (x86): about 75 ms for a 48-hour range, about 115 ms for 100 hours.
     //
     // Two indexes are retired, and dropped here from a Tracker that still has them:
     // idx_players_last_attempt served only the old cold pick, and idx_players_priority a column

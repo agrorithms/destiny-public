@@ -97,7 +97,7 @@ export interface CrawlerConfig {
     // DB-bounded pagination
     maxBackfillHours: number;
     /** Activities per history page, for every History Crawl. */
-    hotRecrawlCount: number;
+    pageCount: number;
     maxPages: number;
     charIdTtlDays: number;
     recrawlBufferSeconds: number;
@@ -144,7 +144,7 @@ const DEFAULT_CONFIG: CrawlerConfig = {
     cleanupYieldMs: Math.max(0, parseInt(process.env.CRAWLER_CLEANUP_YIELD_MS || '25', 10)),
     // DB-bounded pagination
     maxBackfillHours: parseInt(process.env.CRAWLER_BACKFILL_MAX_HOURS || '720', 10),
-    hotRecrawlCount: parseInt(process.env.CRAWLER_HOT_RECRAWL_COUNT || '15', 10),
+    pageCount: parseInt(process.env.CRAWLER_HOT_RECRAWL_COUNT || '15', 10),
     maxPages: parseInt(process.env.CRAWLER_MAX_PAGES || '5', 10),
     charIdTtlDays: parseInt(process.env.CRAWLER_CHARACTER_IDS_TTL_DAYS || '14', 10),
     recrawlBufferSeconds: Math.max(0, parseInt(process.env.CRAWLER_RECRAWL_BUFFER_MINUTES || '30', 10)) * 60,
@@ -192,14 +192,14 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
     const crawlOptions = {
         maxBackfillHours: config.maxBackfillHours,
         maxPages: config.maxPages,
-        pageCount: config.hotRecrawlCount,
+        pageCount: config.pageCount,
         charIdTtlSeconds,
         recrawlBufferSeconds: config.recrawlBufferSeconds,
     };
 
     // --- Step 1: Drain crawl_queue (additional, capped) ---
     const queueRows = drainCrawlQueue(config.queueMaxPerCycle);
-    const queueIds = new Set(queueRows.map((r) => r.membershipId));
+    const queueIds = queueRows.map((r) => r.membershipId);
     const queuedPlayers: PlayerInfo[] = queueRows.map((r) => ({
         membershipId: r.membershipId,
         membershipType: r.membershipType,
@@ -213,7 +213,7 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
     const pickedPlayers = getRecentRaidersToCrawl(
         windowEnd - config.historyWindowHours * 3600,
         config.maxPlayersPerCycle,
-        [...queueIds]
+        queueIds
     );
 
     console.log(`[CRAWLER] Draining ${queuedPlayers.length} players from crawl_queue, picked ${pickedPlayers.length} recent raiders`);
@@ -295,9 +295,7 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
     );
 
     // --- Step 4: Clean up queue rows ---
-    if (queueIds.size > 0) {
-        deleteCrawlQueueRows([...queueIds]);
-    }
+    deleteCrawlQueueRows(queueIds);
 
     // Flush any remaining discovered players
     if (discoveredPlayersBuffer.length > 0) {
@@ -338,7 +336,7 @@ export async function startCrawler(overrides?: Partial<CrawlerConfig>): Promise<
         crawlConcurrency: config.crawlConcurrency,
         historyWindowHours: config.historyWindowHours,
         queueMaxPerCycle: config.queueMaxPerCycle,
-        pageCount: config.hotRecrawlCount,
+        pageCount: config.pageCount,
         maxPages: config.maxPages,
         maxBackfillHours: config.maxBackfillHours,
         charIdTtlDays: config.charIdTtlDays,

@@ -61,6 +61,7 @@ export { formatBungieDisplayName, type BungieDisplayNameParts } from '../bungie/
 
 let playerUpsertDbRef: ReturnType<typeof getDb> | null = null;
 let playerUpsertStmt: RunnableStatement | null = null;
+let fillLastSeenStmt: RunnableStatement | null = null;
 let bulkUpsertPlayersTx: ((players: PlayerInfo[]) => void) | null = null;
 
 let pgcrInsertDbRef: ReturnType<typeof getDb> | null = null;
@@ -75,11 +76,12 @@ function isValidMembershipType(type: unknown): boolean {
 
 function getPlayerUpsertResources(): {
     upsertStmt: RunnableStatement;
+    fillStmt: RunnableStatement;
     bulkTx: (players: PlayerInfo[]) => void;
 } {
     const db = getDb();
 
-    if (!playerUpsertStmt || !bulkUpsertPlayersTx || playerUpsertDbRef !== db) {
+    if (!playerUpsertStmt || !fillLastSeenStmt || !bulkUpsertPlayersTx || playerUpsertDbRef !== db) {
         playerUpsertDbRef = db;
         playerUpsertStmt = db.prepare(`
     INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code)
@@ -93,18 +95,19 @@ function getPlayerUpsertResources(): {
         // A raid is stored before the players it introduces have a row, so insertFullPGCR's
         // last_seen_at bump misses them. Only a missing value is filled: a player's newest raid may
         // have expired out of the Tracker, so what is stored can be older than what they have.
-        const fillLastSeenStmt = db.prepare(`
+        fillLastSeenStmt = db.prepare(`
     UPDATE players SET last_seen_at = (
       SELECT MAX(pg.ended_at) FROM pgcr_players pp
       JOIN pgcrs pg ON pg.instance_id = pp.instance_id
       WHERE pp.membership_id = players.membership_id
     )
     WHERE membership_id = ? AND last_seen_at IS NULL
-  `);
+  `) as unknown as RunnableStatement;
 
         const stmt = playerUpsertStmt;
-        if (!stmt) {
-            throw new Error('Failed to initialize player upsert statement');
+        const fillStmt = fillLastSeenStmt;
+        if (!stmt || !fillStmt) {
+            throw new Error('Failed to initialize player upsert statements');
         }
         bulkUpsertPlayersTx = db.transaction((players: PlayerInfo[]) => {
             let skipped = 0;
@@ -126,7 +129,7 @@ function getPlayerUpsertResources(): {
                     p.bungieGlobalDisplayName || null,
                     p.bungieGlobalDisplayNameCode ?? null
                 );
-                fillLastSeenStmt.run(p.membershipId);
+                fillStmt.run(p.membershipId);
             }
             if (skipped > 0) {
                 const sampleSuffix = invalidSamples.length > 0
@@ -137,12 +140,13 @@ function getPlayerUpsertResources(): {
         });
     }
 
-    if (!playerUpsertStmt || !bulkUpsertPlayersTx) {
+    if (!playerUpsertStmt || !fillLastSeenStmt || !bulkUpsertPlayersTx) {
         throw new Error('Failed to initialize player upsert resources');
     }
 
     return {
         upsertStmt: playerUpsertStmt,
+        fillStmt: fillLastSeenStmt,
         bulkTx: bulkUpsertPlayersTx,
     };
 }
@@ -153,7 +157,7 @@ function getPlayerUpsertResources(): {
 // =====================
 
 export function upsertPlayer(player: PlayerInfo): void {
-    const { upsertStmt } = getPlayerUpsertResources();
+    const { upsertStmt, fillStmt } = getPlayerUpsertResources();
     upsertStmt.run(
         player.membershipId,
         player.membershipType,
@@ -161,6 +165,7 @@ export function upsertPlayer(player: PlayerInfo): void {
         player.bungieGlobalDisplayName || null,
         player.bungieGlobalDisplayNameCode ?? null
     );
+    fillStmt.run(player.membershipId);
 }
 
 export function bulkUpsertPlayers(players: PlayerInfo[]): void {
@@ -1643,7 +1648,8 @@ function getInsertFullPGCRTransaction(): (pgcrData: InsertFullPGCRData, players:
 
         // Denormalized last_seen_at maintenance: advance to this run's ended_at
         // when newer. No-op for players not yet in the players table (they get
-        // their value from the upsert that adds them, if that is bulkUpsertPlayers).
+        // their value from the upsert that adds them, if that is upsertPlayer or
+        // bulkUpsertPlayers).
         bumpLastSeenStmt = db.prepare(`
     UPDATE players SET last_seen_at = MAX(COALESCE(last_seen_at, 0), ?)
     WHERE membership_id = ?

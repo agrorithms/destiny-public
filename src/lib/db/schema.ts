@@ -167,8 +167,8 @@ export function initializeSchema(db: Database.Database): void {
 
     // Migration guard for denormalized last-seen time on players: the max
     // pgcrs.ended_at across PGCRs the player appears in. Maintained at insert
-    // (insertFullPGCR), filled for a new player by bulkUpsertPlayers, and backfilled
-    // once via scripts/backfill-last-seen.ts.
+    // (insertFullPGCR), filled for a new player by upsertPlayer and bulkUpsertPlayers,
+    // and backfilled once via scripts/backfill-last-seen.ts.
     // Lets the History Crawl's pick read players directly instead of
     // aggregating the full pgcr_players ⋈ pgcrs join every crawl cycle.
     // Nullable: NULL means no stored PGCR has set it, and the pick skips the player.

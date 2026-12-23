@@ -10,7 +10,8 @@ import { hoursAgo, nowSec, seedPlayer, seedRaider, seedRunEndingAt } from '../he
 /**
  * Whose raid history the crawl loop asks Bungie for (ADR 0011): recent raiders in turn, with the
  * recency window counted back from the newest raid the scanner stored, so that a stopped scanner
- * doesn't empty it.
+ * doesn't empty it. And how many of them: the full rate only while Scanner Lag is over its threshold
+ * or the scanner has stored nothing, a trickle otherwise.
  *
  * Driven through startCrawler with only `fetch` stubbed; what is asserted is the requests Bungie
  * got. setTimeout and Date are faked together because Bungie's rate limiter waits on both. The
@@ -26,6 +27,8 @@ const A = '4611686018480000001';
 const B = '4611686018480000002';
 const C = '4611686018480000003';
 const D = '4611686018480000004';
+const E = '4611686018480000005';
+const EVERYONE = [A, B, C, D, E];
 
 let stopCrawler: (() => void) | undefined;
 let historyRequests: Array<{ membershipId: string; count: string | null }>;
@@ -79,6 +82,8 @@ beforeEach(() => {
     stubBungie();
     vi.stubEnv('CRAWLER_HISTORY_WINDOW_HOURS', undefined);
     vi.stubEnv('CRAWLER_HOT_RECRAWL_COUNT', undefined);
+    vi.stubEnv('CRAWLER_HISTORY_TRICKLE_PER_CYCLE', undefined);
+    vi.stubEnv('SCANNER_LAG_THRESHOLD_SEC', undefined);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 });
 
@@ -97,7 +102,7 @@ describe('the players a crawl cycle asks Bungie about', () => {
         seedRaider(B, { lastSeenAt: hoursAgo(49) });
         seedRaider(C, { lastSeenAt: hoursAgo(1), nextEligibleAt: nowSec() + 86_400 });
         seedRaider(D, { lastSeenAt: hoursAgo(1), active: false });
-        seedPlayer('4611686018480000005');
+        seedPlayer(E);
 
         await runCycles(1);
         expect(askedFor()).toEqual([A]);
@@ -114,7 +119,7 @@ describe('the players a crawl cycle asks Bungie about', () => {
     });
 
     it('fill the cycle up to its player limit, 15 activities a page', async () => {
-        seedNewestScannerRaid(0);
+        seedNewestScannerRaid(1);
         seedRaider(A, { lastSeenAt: hoursAgo(1), lastAttemptAt: 1 });
         seedRaider(B, { lastSeenAt: hoursAgo(30), lastAttemptAt: 2 });
         seedRaider(C, { lastSeenAt: hoursAgo(40), lastAttemptAt: 3 });
@@ -162,6 +167,108 @@ describe('the recency window', () => {
 
         await runCycles(1);
         expect(askedFor()).toEqual([A]);
+    });
+});
+
+describe('how many recent raiders a cycle takes', () => {
+    /** Five recent raiders, more than the trickle, attempted longest ago first in id order. */
+    function seedEveryone(): void {
+        EVERYONE.forEach((id, i) => seedRaider(id, { lastSeenAt: hoursAgo(2), lastAttemptAt: i + 1 }));
+    }
+
+    /** How many players the next cycle asks about. */
+    async function nextCycleTakes(intervalMs: number): Promise<number> {
+        historyRequests = [];
+        await vi.advanceTimersByTimeAsync(intervalMs);
+        return historyRequests.length;
+    }
+
+    it('is the full rate while the scanner is over the lag threshold', async () => {
+        seedEveryone();
+        seedNewestScannerRaid(901 / 3600);
+
+        await runCycles(1);
+        expect(askedFor()).toEqual(EVERYONE);
+    });
+
+    it('is a trickle of 3 while the scanner keeps up', async () => {
+        seedEveryone();
+        seedNewestScannerRaid(800 / 3600);
+
+        await runCycles(1);
+        expect(askedFor()).toEqual([A, B, C]);
+    });
+
+    it('is the full rate when the scanner has stored no raid', async () => {
+        seedEveryone();
+
+        await runCycles(1);
+        expect(askedFor()).toEqual(EVERYONE);
+    });
+
+    it('follows the lag across the threshold in either direction from the next cycle, and logs each switch once with the lag', async () => {
+        const intervalMs = 600_000;
+        const switches = () => log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('Scanner Lag'));
+        seedEveryone();
+        seedNewestScannerRaid(0);
+        const log = vi.spyOn(console, 'log');
+
+        // Lag 0, then 600 seconds, then 1200.
+        await runCycles(1, { intervalMs });
+        expect(historyRequests).toHaveLength(3);
+        expect(await nextCycleTakes(intervalMs)).toBe(3);
+        expect(switches()).toEqual([]);
+        expect(await nextCycleTakes(intervalMs)).toBe(5);
+        expect(switches()).toEqual([expect.stringMatching(/full rate.*\b120\ds/)]);
+        expect(await nextCycleTakes(intervalMs)).toBe(5);
+        expect(switches()).toHaveLength(1);
+
+        // The scanner catches up just before the next cycle.
+        seedRunEndingAt(nowSec(), { instanceId: '17000000009', source: 'scanner', completedBy: ['1'] });
+        expect(await nextCycleTakes(intervalMs)).toBe(3);
+        expect(switches()).toHaveLength(2);
+        expect(switches()[1]).toMatch(/trickle.*\b[01]s/);
+    });
+
+    it('is decided by a restarted crawler from the lag alone, whatever it was doing before', async () => {
+        seedEveryone();
+        seedNewestScannerRaid(1);
+        await runCycles(1);
+        expect(historyRequests).toHaveLength(5);
+
+        stopCrawler?.();
+        historyRequests = [];
+        seedRunEndingAt(nowSec(), { instanceId: '17000000009', source: 'scanner', completedBy: ['1'] });
+        await runCycles(1);
+        expect(historyRequests).toHaveLength(3);
+    });
+
+    it.each([['2', 2], ['0', 3]])('trickles by CRAWLER_HISTORY_TRICKLE_PER_CYCLE: %s takes %i', async (value, taken) => {
+        vi.stubEnv('CRAWLER_HISTORY_TRICKLE_PER_CYCLE', value);
+        seedEveryone();
+        seedNewestScannerRaid(0);
+
+        await runCycles(1);
+        expect(historyRequests).toHaveLength(taken);
+    });
+
+    it.each([0, 1])('never trickles more than the full rate: %i', async (maxPlayersPerCycle) => {
+        seedEveryone();
+        seedNewestScannerRaid(0);
+
+        await runCycles(1, { maxPlayersPerCycle });
+        expect(historyRequests).toHaveLength(maxPlayersPerCycle);
+    });
+
+    it.each([['behind', 1], ['keeping up', 0]])('leaves out nobody whose profile was viewed, with the scanner %s', async (_, hours) => {
+        seedNewestScannerRaid(hours);
+        EVERYONE.forEach((id) => {
+            seedPlayer(id);
+            requestHistoryCrawl(id, 3);
+        });
+
+        await runCycles(1);
+        expect(askedFor().sort()).toEqual(EVERYONE);
     });
 });
 

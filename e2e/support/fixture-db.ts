@@ -58,6 +58,9 @@ export const FIXTURE_DB_ENV_KEYS = [
  * the test.
  */
 export function mintFixtureDbPath(): string {
+    // It overrides where maintenance-state.json lives, so one set in the shell would have the specs pause a real site.
+    delete process.env.RAID_TRACKER_DATA_DIR;
+
     const existing = process.env.RAID_TRACKER_DB_PATH;
     if (process.env.DFF_E2E && existing) {
         return path.resolve(existing);

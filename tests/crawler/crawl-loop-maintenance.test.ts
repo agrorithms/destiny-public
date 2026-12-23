@@ -3,7 +3,7 @@ import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
 import { MAINTENANCE_STATUSES, maintenanceResponse, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { buildInactiveProfile, bungieEnvelope } from '../helpers/bungie-profile-builder';
-import { buildPGCR, RAID_HASH } from '../helpers/pgcr-builder';
+import { buildPGCR, buildRaidActivity, RAID_HASH } from '../helpers/pgcr-builder';
 import { hoursAgo, seedRaider } from '../helpers/seed';
 
 /**
@@ -44,13 +44,7 @@ function stubCrawl(failing: Call, failure: () => Response): void {
 function answerFor(call: Call): unknown {
     if (call === 'character ids') return buildInactiveProfile({ membershipId: PLAYER_ID });
     if (call === 'PGCR') return buildPGCR({ instanceId: INSTANCE_ID, activityHash: RAID_HASH });
-    return {
-        activities: [{
-            period: new Date(Date.now() - 3_600_000).toISOString(),
-            activityDetails: { instanceId: INSTANCE_ID, referenceId: RAID_HASH, directorActivityHash: RAID_HASH },
-            values: {},
-        }],
-    };
+    return { activities: [buildRaidActivity(INSTANCE_ID, hoursAgo(1))] };
 }
 
 function player() {

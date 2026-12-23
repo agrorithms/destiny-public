@@ -148,6 +148,15 @@ export function seedPlayer(
     });
 }
 
+/** seedRun for a test that cares when the raid ended rather than when it began. */
+export function seedRunEndingAt(
+    endedAt: number,
+    options: Omit<SeedRunOptions, 'period' | 'activityDurationSeconds'>
+): void {
+    const activityDurationSeconds = 1800;
+    seedRun({ ...options, period: endedAt - activityDurationSeconds, activityDurationSeconds });
+}
+
 let raidersSeeded = 0;
 
 /**
@@ -161,12 +170,9 @@ export function seedRaider(
 ): void {
     raidersSeeded += 1;
     seedPlayer(membershipId);
-    const activityDurationSeconds = 1800;
-    seedRun({
+    seedRunEndingAt(options.lastSeenAt, {
         instanceId: `${18_000_000_000 + raidersSeeded}`,
         source: 'crawler',
-        period: options.lastSeenAt - activityDurationSeconds,
-        activityDurationSeconds,
         completedBy: [membershipId],
     });
     getDb()

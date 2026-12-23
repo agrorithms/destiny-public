@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bulkUpsertPlayers, getRecentRaidersToCrawl } from '@/lib/db/queries';
 import { resetTestDb, testDb } from '../helpers/db';
-import { nowSec, seedPlayer, seedRaider, seedRun } from '../helpers/seed';
+import { nowSec, seedPlayer, seedRaider, seedRunEndingAt } from '../helpers/seed';
 
 /**
  * Who the History Crawl reads next (ADR 0011): recent raiders, the one attempted longest ago first.
@@ -77,14 +77,12 @@ describe('last_seen_at after bulkUpsertPlayers', () => {
     const player = (membershipId: string) => ({ membershipId, membershipType: 3, displayName: membershipId });
     const lastSeen = (membershipId: string) =>
         (testDb().prepare('SELECT last_seen_at FROM players WHERE membership_id = ?').get(membershipId) as { last_seen_at: number | null }).last_seen_at;
-    const seedRaidEndingAt = (instanceId: string, endedAt: number, completedBy: string[]) =>
-        seedRun({ instanceId, period: endedAt - 1800, activityDurationSeconds: 1800, completedBy });
 
     it('is the end of the newest stored raid a new player was in', () => {
-        seedRaidEndingAt('1', WINDOW_START + 100, ['new']);
-        seedRaidEndingAt('2', WINDOW_START + 300, ['new', 'other']);
-        seedRaidEndingAt('3', WINDOW_START + 200, ['new']);
-        seedRaidEndingAt('4', WINDOW_START + 400, ['other']);
+        seedRunEndingAt(WINDOW_START + 100, { instanceId: '1', completedBy: ['new'] });
+        seedRunEndingAt(WINDOW_START + 300, { instanceId: '2', completedBy: ['new', 'other'] });
+        seedRunEndingAt(WINDOW_START + 200, { instanceId: '3', completedBy: ['new'] });
+        seedRunEndingAt(WINDOW_START + 400, { instanceId: '4', completedBy: ['other'] });
         bulkUpsertPlayers([player('new')]);
         expect(lastSeen('new')).toBe(WINDOW_START + 300);
     });

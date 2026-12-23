@@ -4,8 +4,8 @@ import { enqueueCrawl, requestHistoryCrawl } from '@/lib/db/queries';
 import { resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { bungieEnvelope, buildInactiveProfile } from '../helpers/bungie-profile-builder';
 import { resetTestDb } from '../helpers/db';
-import { buildEntry, buildPGCR, RAID_HASH } from '../helpers/pgcr-builder';
-import { hoursAgo, nowSec, seedPlayer, seedRaider, seedRun } from '../helpers/seed';
+import { buildEntry, buildPGCR, buildRaidActivity } from '../helpers/pgcr-builder';
+import { hoursAgo, nowSec, seedPlayer, seedRaider, seedRunEndingAt } from '../helpers/seed';
 
 /**
  * Whose raid history the crawl loop asks Bungie for (ADR 0011): recent raiders in turn, with the
@@ -35,18 +35,18 @@ interface UnstoredRaid { instanceId: string; startedAt: number; players: string[
 
 /** Bungie knows every player, and has no raid the Tracker is missing unless one is passed. */
 function stubBungie(unstored?: UnstoredRaid): void {
-    const period = unstored && new Date(unstored.startedAt * 1000).toISOString();
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
         const url = String(input);
         const history = HISTORY_URL.exec(url);
         if (history) {
             historyRequests.push({ membershipId: history[1], count: new URLSearchParams(history[2]).get('count') });
             const activities = unstored?.players.includes(history[1])
-                ? [{ period, activityDetails: { instanceId: unstored.instanceId, referenceId: RAID_HASH, directorActivityHash: RAID_HASH }, values: {} }]
+                ? [buildRaidActivity(unstored.instanceId, unstored.startedAt)]
                 : [];
             return Response.json(bungieEnvelope({ activities }));
         }
         if (unstored && url.includes(`/PostGameCarnageReport/${unstored.instanceId}/`)) {
+            const period = new Date(unstored.startedAt * 1000).toISOString();
             const entries = unstored.players.map((membershipId) => buildEntry({ membershipId }));
             return Response.json(bungieEnvelope(buildPGCR({ instanceId: unstored.instanceId, period, entries })));
         }
@@ -69,7 +69,7 @@ const askedFor = () => historyRequests.map((r) => r.membershipId);
 
 /** The newest raid the scanner stored, ended `hours` ago, with nobody in it the Tracker follows. */
 function seedNewestScannerRaid(hours: number): void {
-    seedRun({ instanceId: '17000000001', source: 'scanner', period: hoursAgo(hours) - 1800, activityDurationSeconds: 1800, completedBy: ['1'] });
+    seedRunEndingAt(hoursAgo(hours), { instanceId: '17000000001', source: 'scanner', completedBy: ['1'] });
 }
 
 beforeEach(() => {

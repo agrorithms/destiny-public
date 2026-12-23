@@ -3,7 +3,7 @@ import { GET } from '@/app/api/status/route';
 import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
 import { PAUSE_FIXED_SECONDS, PAUSE_GRACE_SECONDS, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
-import { nowSec, seedRun } from '../helpers/seed';
+import { nowSec, seedRunEndingAt } from '../helpers/seed';
 
 /**
  * GET /api/status's health verdict: the crawl heartbeat, the session heartbeat, and (ADR 0011)
@@ -21,16 +21,11 @@ function setState(key: string, ageSec: number): void {
         .run(key, nowSec() - ageSec);
 }
 
-/** seedRun derives ended_at = period + activityDurationSeconds. */
-const DURATION = 1800;
-
 /** One scanner-stored raid that ended `lagSec` ago. */
 function seedScannerRaid(lagSec: number): void {
-    seedRun({
+    seedRunEndingAt(nowSec() - lagSec, {
         instanceId: '9001',
         source: 'scanner',
-        period: nowSec() - lagSec - DURATION,
-        activityDurationSeconds: DURATION,
         completedBy: ['4611000000000001'],
     });
 }
@@ -84,11 +79,9 @@ describe('Scanner Lag', () => {
     it('is not rescued by newer crawler rows', async () => {
         seedScannerRaid(1000);
         // A crawler raid that ended 100s ago, newer than the scanner's.
-        seedRun({
+        seedRunEndingAt(nowSec() - 100, {
             instanceId: '9002',
             source: 'crawler',
-            period: nowSec() - 100 - DURATION,
-            activityDurationSeconds: DURATION,
             completedBy: ['4611000000000002'],
         });
         expect((await verdict()).body.status).toBe('degraded');

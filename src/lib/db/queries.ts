@@ -59,9 +59,12 @@ type SqlValue = string | number | null;
 // Pure, so it lives where the browser can import it too (#9001); re-exported for the callers here.
 export { formatBungieDisplayName, type BungieDisplayNameParts } from '../bungie/display-name';
 
-let playerUpsertDbRef: ReturnType<typeof getDb> | null = null;
-let playerUpsertStmt: RunnableStatement | null = null;
-let bulkUpsertPlayersTx: ((players: PlayerInfo[]) => void) | null = null;
+// Prepared once per connection; `db` is the one they belong to.
+let playerUpserts: {
+    db: ReturnType<typeof getDb>;
+    upsertOne: (player: PlayerInfo) => void;
+    bulkTx: (players: PlayerInfo[]) => void;
+} | null = null;
 
 let pgcrInsertDbRef: ReturnType<typeof getDb> | null = null;
 let insertPGCRStmt: RunnableStatement | null = null;
@@ -73,28 +76,42 @@ function isValidMembershipType(type: unknown): boolean {
     return VALID_MEMBERSHIP_TYPES.has(Number(type));
 }
 
-function getPlayerUpsertResources(): {
-    upsertStmt: RunnableStatement;
-    bulkTx: (players: PlayerInfo[]) => void;
-} {
+function getPlayerUpserts(): NonNullable<typeof playerUpserts> {
     const db = getDb();
 
-    if (!playerUpsertStmt || !bulkUpsertPlayersTx || playerUpsertDbRef !== db) {
-        playerUpsertDbRef = db;
-        playerUpsertStmt = db.prepare(`
+    if (playerUpserts?.db !== db) {
+        const upsertStmt = db.prepare(`
     INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code)
     VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(membership_id) DO UPDATE SET
       display_name = excluded.display_name,
       bungie_global_display_name = COALESCE(excluded.bungie_global_display_name, bungie_global_display_name),
       bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, bungie_global_display_name_code)
-  `) as unknown as RunnableStatement;
+  `);
 
-        const stmt = playerUpsertStmt;
-        if (!stmt) {
-            throw new Error('Failed to initialize player upsert statement');
-        }
-        bulkUpsertPlayersTx = db.transaction((players: PlayerInfo[]) => {
+        // A raid is stored before the players it introduces have a row, so insertFullPGCR's
+        // last_seen_at bump misses them. Only a missing value is filled: a player's newest raid may
+        // have expired out of the Tracker, so what is stored can be older than what they have.
+        const fillLastSeenStmt = db.prepare(`
+    UPDATE players SET last_seen_at = (
+      SELECT MAX(pg.ended_at) FROM pgcr_players pp
+      JOIN pgcrs pg ON pg.instance_id = pp.instance_id
+      WHERE pp.membership_id = players.membership_id
+    )
+    WHERE membership_id = ? AND last_seen_at IS NULL
+  `);
+
+        const upsertOne = (player: PlayerInfo): void => {
+            upsertStmt.run(
+                player.membershipId,
+                player.membershipType,
+                player.displayName,
+                player.bungieGlobalDisplayName || null,
+                player.bungieGlobalDisplayNameCode ?? null
+            );
+            fillLastSeenStmt.run(player.membershipId);
+        };
+        const bulkTx = db.transaction((players: PlayerInfo[]) => {
             let skipped = 0;
             const invalidSamples: string[] = [];
             const SAMPLE_LIMIT = 5;
@@ -107,13 +124,7 @@ function getPlayerUpsertResources(): {
                     continue;
                 }
 
-                stmt.run(
-                    p.membershipId,
-                    p.membershipType,
-                    p.displayName,
-                    p.bungieGlobalDisplayName || null,
-                    p.bungieGlobalDisplayNameCode ?? null
-                );
+                upsertOne(p);
             }
             if (skipped > 0) {
                 const sampleSuffix = invalidSamples.length > 0
@@ -122,16 +133,10 @@ function getPlayerUpsertResources(): {
                 console.log(`  ⚠️ Skipped ${skipped} players with invalid membership types${sampleSuffix}`);
             }
         });
+        playerUpserts = { db, upsertOne, bulkTx };
     }
 
-    if (!playerUpsertStmt || !bulkUpsertPlayersTx) {
-        throw new Error('Failed to initialize player upsert resources');
-    }
-
-    return {
-        upsertStmt: playerUpsertStmt,
-        bulkTx: bulkUpsertPlayersTx,
-    };
+    return playerUpserts;
 }
 
 
@@ -140,19 +145,11 @@ function getPlayerUpsertResources(): {
 // =====================
 
 export function upsertPlayer(player: PlayerInfo): void {
-    const { upsertStmt } = getPlayerUpsertResources();
-    upsertStmt.run(
-        player.membershipId,
-        player.membershipType,
-        player.displayName,
-        player.bungieGlobalDisplayName || null,
-        player.bungieGlobalDisplayNameCode ?? null
-    );
+    getPlayerUpserts().upsertOne(player);
 }
 
 export function bulkUpsertPlayers(players: PlayerInfo[]): void {
-    const { bulkTx } = getPlayerUpsertResources();
-    bulkTx(players);
+    getPlayerUpserts().bulkTx(players);
 }
 
 /** Return the subset of the given membershipIds that already exist in the players table. */
@@ -467,7 +464,7 @@ export function enqueueCrawl(
  * Drain up to `limit` rows from the crawl queue, highest priority + oldest first.
  * Players currently backing off (players.next_eligible_at in the future — crawl-failure or
  * privacy backoff) are dropped instead of drained: repeated profile views of e.g. a private
- * player must not bypass the backoff. The organic bucket crawl retries them once eligible.
+ * player must not bypass the backoff. The History Crawl's own pick retries them once eligible.
  */
 export function drainCrawlQueue(limit: number): CrawlQueueRow[] {
     const db = getDb();
@@ -660,35 +657,24 @@ export function resolveMembershipTypes(
 }
 
 // =====================
-// TIERED CRAWL SELECTION
+// HISTORY CRAWL PICK
 // =====================
 
 /**
- * Select players for the hot or warm bucket.
- * hot:  minSeenUnix = now-hotHours, maxSeenUnix = null
- * warm: minSeenUnix = now-warmHours, maxSeenUnix = now-hotHours
+ * The History Crawl's pick (ADR 0011): active players last seen in a raid at or after
+ * `seenSinceUnix`, the one attempted longest ago first. There is no upper bound on purpose: during
+ * a scanner outage the crawl itself finds newer raids, and their players have to stay in.
  */
-export function getPlayersInRecentBucket(
-    minSeenUnix: number,
-    maxSeenUnix: number | null,
+export function getRecentRaidersToCrawl(
+    seenSinceUnix: number,
     limit: number,
     excludeIds: string[]
 ): PlayerInfo[] {
     if (limit <= 0) return [];
-    const db = getDb();
-    const excludeJson = JSON.stringify(excludeIds);
-    const maxFilter = maxSeenUnix !== null ? 'AND p.last_seen_at < ?' : '';
-    const params: (number | string)[] = [minSeenUnix];
-    if (maxSeenUnix !== null) params.push(maxSeenUnix);
-    params.push(excludeJson, limit);
-
-    // Reads the denormalized players.last_seen_at (maintained in insertFullPGCR,
-    // backfilled by scripts/backfill-last-seen.ts) instead of aggregating the
-    // pgcr_players ⋈ pgcrs join every cycle. Ordered by last_attempt_at (the
-    // scheduling clock, bumped on every attempt) so backing-off players don't
-    // get re-picked instantly; next_eligible_at gates players still in backoff.
-    // Which index serves it depends on ANALYZE stats: see the players index block in schema.ts.
-    return db.prepare(`
+    // Ordered by last_attempt_at, not last_crawled_at: it moves on every attempt, so a player whose
+    // crawl failed goes to the back of the line. next_eligible_at holds the failure and privacy backoffs.
+    // Which index reads the window: see the players index block in schema.ts.
+    return getDb().prepare(`
     SELECT p.membership_id AS membershipId,
            p.membership_type AS membershipType,
            p.display_name AS displayName,
@@ -697,43 +683,11 @@ export function getPlayersInRecentBucket(
     FROM players p
     WHERE p.is_active = 1
       AND p.last_seen_at >= ?
-      ${maxFilter}
       AND (p.next_eligible_at IS NULL OR p.next_eligible_at <= unixepoch())
       AND p.membership_id NOT IN (SELECT value FROM json_each(?))
     ORDER BY p.last_attempt_at ASC
     LIMIT ?
-  `).all(...params) as PlayerInfo[];
-}
-
-/**
- * Select players for the cold bucket: seen before warmCutoff OR never seen in any PGCR.
- */
-export function getPlayersInColdBucket(
-    warmCutoffUnix: number,
-    limit: number,
-    excludeIds: string[]
-): PlayerInfo[] {
-    if (limit <= 0) return [];
-    const db = getDb();
-    const excludeJson = JSON.stringify(excludeIds);
-    // Cold = seen before warmCutoff OR never seen (NULL last_seen_at). Ordered by
-    // staleness (last_attempt_at); next_eligible_at gates players still in backoff.
-    // Served by idx_players_last_attempt (the planner walks it in order and stops
-    // at LIMIT once enough cold players are found).
-    return db.prepare(`
-    SELECT p.membership_id AS membershipId,
-           p.membership_type AS membershipType,
-           p.display_name AS displayName,
-           p.bungie_global_display_name AS bungieGlobalDisplayName,
-           p.last_crawled_at AS lastCrawledAt
-    FROM players p
-    WHERE p.is_active = 1
-      AND (p.last_seen_at IS NULL OR p.last_seen_at < ?)
-      AND (p.next_eligible_at IS NULL OR p.next_eligible_at <= unixepoch())
-      AND p.membership_id NOT IN (SELECT value FROM json_each(?))
-    ORDER BY p.last_attempt_at ASC
-    LIMIT ?
-  `).all(warmCutoffUnix, excludeJson, limit) as PlayerInfo[];
+  `).all(seenSinceUnix, JSON.stringify(excludeIds), limit) as PlayerInfo[];
 }
 
 export interface PlayerSearchResult {
@@ -1616,7 +1570,7 @@ export interface InsertFullPGCRPlayer {
 // A PGCR is only ingested after the activity has ended, so a computed `ended_at` in the future
 // is malformed — it comes from absurd Bungie `activityDurationSeconds` (e.g. multi-day "durations"
 // reported for farm/checkpoint megalobby instances). Such values poison `players.last_seen_at`
-// (which feeds active-session candidate ranking and the crawl tier buckets) and completion-time
+// (which feeds active-session candidate ranking and the History Crawl's pick) and completion-time
 // stats. The skew buffer keeps legitimately just-finished raids (a few seconds/minutes ahead of
 // the ingest clock) while dropping clearly-future corruption.
 export const FUTURE_ENDED_SKEW_SECONDS = 3600;
@@ -1673,7 +1627,8 @@ function getInsertFullPGCRTransaction(): (pgcrData: InsertFullPGCRData, players:
 
         // Denormalized last_seen_at maintenance: advance to this run's ended_at
         // when newer. No-op for players not yet in the players table (they get
-        // their value once crawled/upserted, defaulting to cold until then).
+        // their value from the upsert that adds them, if that is upsertPlayer or
+        // bulkUpsertPlayers).
         bumpLastSeenStmt = db.prepare(`
     UPDATE players SET last_seen_at = MAX(COALESCE(last_seen_at, 0), ?)
     WHERE membership_id = ?
@@ -1689,7 +1644,7 @@ function getInsertFullPGCRTransaction(): (pgcrData: InsertFullPGCRData, players:
             const duration = computeActivityDurationSeconds(pgcrData.activityDurationSeconds, players);
             let endedAt = duration != null ? pgcrData.period + duration : null;
             // Drop future-dated (corrupt) ended_at to NULL so it never pollutes last_seen_at,
-            // completion-time, or the crawl buckets. The bump below already skips NULL.
+            // completion-time, or the History Crawl's pick. The bump below already skips NULL.
             if (endedAt != null && endedAt > Math.floor(Date.now() / 1000) + FUTURE_ENDED_SKEW_SECONDS) {
                 endedAt = null;
             }

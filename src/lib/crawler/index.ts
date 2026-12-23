@@ -6,8 +6,8 @@ import {
     getDbStatsLite,
     drainCrawlQueue,
     deleteCrawlQueueRows,
-    getPlayersInRecentBucket,
-    getPlayersInColdBucket,
+    getNewestScannerRaidEndedAt,
+    getRecentRaidersToCrawl,
     recordSessionSnapshot,
 } from '../db/queries';
 import { crawlPlayer } from './players';
@@ -18,6 +18,7 @@ import {
     DEFAULT_POLL_REQUEST_MAX_PER_CYCLE,
 } from './active-sessions';
 import { getDb } from '../db';
+import { envCount } from '../env';
 import { processWithConcurrency } from '../utils/concurrent';
 import {
     isBungieSystemDisabledError,
@@ -95,17 +96,13 @@ export interface CrawlerConfig {
     cleanupYieldMs: number;
     // DB-bounded pagination
     maxBackfillHours: number;
-    hotRecrawlCount: number;
-    coldCrawlCount: number;
+    /** Activities per history page, for every History Crawl. */
+    pageCount: number;
     maxPages: number;
     charIdTtlDays: number;
     recrawlBufferSeconds: number;
-    // Tiered bucket percentages
-    bucketHotHours: number;
-    bucketWarmHours: number;
-    bucketHotPct: number;
-    bucketWarmPct: number;
-    bucketColdPct: number;
+    /** How far before the newest scanner-stored raid a player may last have raided and still be picked. */
+    historyWindowHours: number;
     // Crawl queue
     queueMaxPerCycle: number;
 }
@@ -147,17 +144,11 @@ const DEFAULT_CONFIG: CrawlerConfig = {
     cleanupYieldMs: Math.max(0, parseInt(process.env.CRAWLER_CLEANUP_YIELD_MS || '25', 10)),
     // DB-bounded pagination
     maxBackfillHours: parseInt(process.env.CRAWLER_BACKFILL_MAX_HOURS || '720', 10),
-    hotRecrawlCount: parseInt(process.env.CRAWLER_HOT_RECRAWL_COUNT || '15', 10),
-    coldCrawlCount: parseInt(process.env.CRAWLER_COLD_CRAWL_COUNT || '50', 10),
+    pageCount: parseInt(process.env.CRAWLER_HOT_RECRAWL_COUNT || '15', 10),
     maxPages: parseInt(process.env.CRAWLER_MAX_PAGES || '5', 10),
     charIdTtlDays: parseInt(process.env.CRAWLER_CHARACTER_IDS_TTL_DAYS || '14', 10),
     recrawlBufferSeconds: Math.max(0, parseInt(process.env.CRAWLER_RECRAWL_BUFFER_MINUTES || '30', 10)) * 60,
-    // Tiered bucket percentages
-    bucketHotHours: parseInt(process.env.CRAWLER_BUCKET_HOT_HOURS || '6', 10),
-    bucketWarmHours: parseInt(process.env.CRAWLER_BUCKET_WARM_HOURS || '48', 10),
-    bucketHotPct: parseInt(process.env.CRAWLER_BUCKET_HOT_PCT || '75', 10),
-    bucketWarmPct: parseInt(process.env.CRAWLER_BUCKET_WARM_PCT || '15', 10),
-    bucketColdPct: parseInt(process.env.CRAWLER_BUCKET_COLD_PCT || '10', 10),
+    historyWindowHours: envCount('CRAWLER_HISTORY_WINDOW_HOURS', 48),
     // Crawl queue
     queueMaxPerCycle: parseInt(process.env.CRAWLER_QUEUE_MAX_PER_CYCLE || '100', 10),
 };
@@ -185,18 +176,11 @@ class PollWatchdogError extends Error {
     }
 }
 
-interface CrawlTask {
-    player: PlayerInfo;
-    /** Activities per page — hot/queue players get a smaller, cheaper count. */
-    pageCount: number;
-}
-
 /**
  * Run a single crawl cycle:
  * 1. Drain crawl_queue (additional budget, capped).
- * 2. Fill remaining budget with tiered buckets (hot 75% / warm 15% / cold 10%),
- *    with spillover when a bucket is thin.
- * 3. Crawl all players concurrently.
+ * 2. Pick recent raiders, the one attempted longest ago first (ADR 0011).
+ * 3. Crawl all players concurrently, queued ones first.
  * 4. Clean up processed queue rows.
  */
 async function crawlCycle(config: CrawlerConfig): Promise<{
@@ -204,114 +188,44 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
     newPGCRs: number;
     newPlayersDiscovered: number;
 }> {
-    const now = Math.floor(Date.now() / 1000);
     const charIdTtlSeconds = config.charIdTtlDays * 24 * 60 * 60;
     const crawlOptions = {
         maxBackfillHours: config.maxBackfillHours,
         maxPages: config.maxPages,
+        pageCount: config.pageCount,
         charIdTtlSeconds,
         recrawlBufferSeconds: config.recrawlBufferSeconds,
     };
 
     // --- Step 1: Drain crawl_queue (additional, capped) ---
     const queueRows = drainCrawlQueue(config.queueMaxPerCycle);
-    const queueIds = new Set(queueRows.map((r) => r.membershipId));
-    const queueTasks: CrawlTask[] = queueRows.map((r) => ({
-        player: {
-            membershipId: r.membershipId,
-            membershipType: r.membershipType,
-            displayName: r.displayName ?? r.membershipId,
-        },
-        pageCount: config.hotRecrawlCount, // recently ended session — fast check
+    const queueIds = queueRows.map((r) => r.membershipId);
+    const queuedPlayers: PlayerInfo[] = queueRows.map((r) => ({
+        membershipId: r.membershipId,
+        membershipType: r.membershipType,
+        displayName: r.displayName ?? r.membershipId,
     }));
 
-    if (queueTasks.length > 0) {
-        console.log(`[CRAWLER] Draining ${queueTasks.length} players from crawl_queue`);
-    }
-
-    // --- Step 2: Select tiered bucket players ---
-    const total = config.maxPlayersPerCycle;
-    const hotTarget = Math.floor(total * config.bucketHotPct / 100);
-    const warmTarget = Math.floor(total * config.bucketWarmPct / 100);
-    const coldTarget = total - hotTarget - warmTarget; // absorbs rounding
-
-    const hotCutoff = now - config.bucketHotHours * 3600;
-    const warmCutoff = now - config.bucketWarmHours * 3600;
-    const excludeFromBuckets = [...queueIds];
-
-    const hotPlayers = getPlayersInRecentBucket(hotCutoff, null, hotTarget, excludeFromBuckets);
-    const hotIds = hotPlayers.map((p) => p.membershipId);
-
-    const warmPlayers = getPlayersInRecentBucket(
-        warmCutoff,
-        hotCutoff,
-        warmTarget,
-        [...excludeFromBuckets, ...hotIds]
-    );
-    const warmIds = warmPlayers.map((p) => p.membershipId);
-
-    const coldPlayers = getPlayersInColdBucket(
-        warmCutoff,
-        coldTarget,
-        [...excludeFromBuckets, ...hotIds, ...warmIds]
+    // --- Step 2: Pick recent raiders ---
+    // The window counts back from the newest raid the scanner stored, not from now: in a long
+    // outage, "recent" from now would drop the players who were raiding when the scanner stopped.
+    const windowEnd = getNewestScannerRaidEndedAt() ?? Math.floor(Date.now() / 1000);
+    const pickedPlayers = getRecentRaidersToCrawl(
+        windowEnd - config.historyWindowHours * 3600,
+        config.maxPlayersPerCycle,
+        queueIds
     );
 
-    // Spillover: redistribute unused budget hot→warm→cold
-    const hotShortfall = hotTarget - hotPlayers.length;
-    const warmShortfall = warmTarget - warmPlayers.length;
+    console.log(`[CRAWLER] Draining ${queuedPlayers.length} players from crawl_queue, picked ${pickedPlayers.length} recent raiders`);
 
-    if (hotShortfall > 0) {
-        // Pull extra warm players to cover hot shortfall
-        const extra = getPlayersInRecentBucket(
-            warmCutoff,
-            hotCutoff,
-            hotShortfall,
-            [...excludeFromBuckets, ...hotIds, ...warmIds]
-        );
-        warmPlayers.push(...extra);
-        warmIds.push(...extra.map((p) => p.membershipId));
-
-        // If warm couldn't cover it either, pull from cold
-        const stillShort = hotShortfall - extra.length;
-        if (stillShort > 0) {
-            const coldExtra = getPlayersInColdBucket(
-                warmCutoff,
-                stillShort,
-                [...excludeFromBuckets, ...hotIds, ...warmIds, ...coldPlayers.map((p) => p.membershipId)]
-            );
-            coldPlayers.push(...coldExtra);
-        }
-    }
-
-    if (warmShortfall > 0) {
-        const coldExtra = getPlayersInColdBucket(
-            warmCutoff,
-            warmShortfall,
-            [...excludeFromBuckets, ...hotIds, ...warmIds, ...coldPlayers.map((p) => p.membershipId)]
-        );
-        coldPlayers.push(...coldExtra);
-    }
-
-    console.log(
-        `[CRAWLER] Bucket selection: ${hotPlayers.length} hot / ${warmPlayers.length} warm / ${coldPlayers.length} cold` +
-        (queueTasks.length > 0 ? ` + ${queueTasks.length} queued` : '')
-    );
-
-    // Build task list: queue first, then buckets
-    const bucketTasks: CrawlTask[] = [
-        ...hotPlayers.map((p) => ({ player: p, pageCount: config.hotRecrawlCount })),
-        ...warmPlayers.map((p) => ({ player: p, pageCount: config.coldCrawlCount })),
-        ...coldPlayers.map((p) => ({ player: p, pageCount: config.coldCrawlCount })),
-    ];
-
-    const allTasks: CrawlTask[] = [...queueTasks, ...bucketTasks];
+    const allTasks = [...queuedPlayers, ...pickedPlayers];
 
     if (allTasks.length === 0) {
-        console.log('⚠️ No players to crawl. Run the discovery tool first to seed players.');
+        console.log('⚠️ No players to crawl: none queued, and none eligible who raided recently. On a new database, run the discovery tool, then `npm run backfill-last-seen`.');
         return { playersCrawled: 0, newPGCRs: 0, newPlayersDiscovered: 0 };
     }
 
-    // --- Step 3: Crawl all tasks ---
+    // --- Step 3: Crawl them ---
     let totalNewPGCRs = 0;
     const discoveredFlushSize = Math.max(
         1,
@@ -328,14 +242,11 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
     await processWithConcurrency(
         allTasks,
         config.crawlConcurrency,
-        async (task) => {
+        async (player) => {
             if (shouldStop || maintenanceDetected) {
                 return { newPGCRs: 0, discoveredPlayers: [] as PlayerInfo[], skipped: true };
             }
-            const result = await crawlPlayer(task.player, {
-                ...crawlOptions,
-                pageCount: task.pageCount,
-            });
+            const result = await crawlPlayer(player, crawlOptions);
             return { ...result, skipped: false };
         },
         (completed, total) => {
@@ -384,9 +295,7 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
     );
 
     // --- Step 4: Clean up queue rows ---
-    if (queueIds.size > 0) {
-        deleteCrawlQueueRows([...queueIds]);
-    }
+    deleteCrawlQueueRows(queueIds);
 
     // Flush any remaining discovered players
     if (discoveredPlayersBuffer.length > 0) {
@@ -425,9 +334,10 @@ export async function startCrawler(overrides?: Partial<CrawlerConfig>): Promise<
         intervalMs: config.intervalMs,
         maxPlayersPerCycle: config.maxPlayersPerCycle,
         crawlConcurrency: config.crawlConcurrency,
-        buckets: `${config.bucketHotPct}% hot(<${config.bucketHotHours}h) / ${config.bucketWarmPct}% warm(<${config.bucketWarmHours}h) / ${config.bucketColdPct}% cold`,
+        historyWindowHours: config.historyWindowHours,
         queueMaxPerCycle: config.queueMaxPerCycle,
-        pageCounts: `hot=${config.hotRecrawlCount} cold=${config.coldCrawlCount} maxPages=${config.maxPages}`,
+        pageCount: config.pageCount,
+        maxPages: config.maxPages,
         maxBackfillHours: config.maxBackfillHours,
         charIdTtlDays: config.charIdTtlDays,
         recrawlBufferMin: config.recrawlBufferSeconds / 60,

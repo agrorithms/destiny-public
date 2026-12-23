@@ -33,4 +33,4 @@ CRAWLER_MAX_PLAYERS_PER_CYCLE=0 CRAWLER_INTERVAL_MS=600000 \
   CRAWLER_ACTIVE_SESSION_INTERVAL_MS=600000 timeout 45 npm run crawler > /tmp/crawler.log 2>&1
 ```
 
-`MAX_PLAYERS_PER_CYCLE=0` zeroes the bucket crawl so the cycle only drains `crawl_queue` (plant rows via SQL first). Watch for `[CRAWLER] Draining N players from crawl_queue` in the log. Each drained player triggers real Bungie API calls with the dev key — keep the queue tiny.
+`MAX_PLAYERS_PER_CYCLE=0` turns off the History Crawl's own pick so the cycle only drains `crawl_queue` (plant rows via SQL first). Watch for `[CRAWLER] Draining N players from crawl_queue` in the log. Each drained player triggers real Bungie API calls with the dev key — keep the queue tiny.

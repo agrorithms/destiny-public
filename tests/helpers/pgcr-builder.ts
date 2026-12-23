@@ -164,6 +164,15 @@ export function buildPGCR(options: PGCROptions = {}): DestinyPostGameCarnageRepo
     return pgcr;
 }
 
+/** One raid as a character's activity history lists it. `startedAt` is Unix seconds. */
+export function buildRaidActivity(instanceId: string, startedAt: number) {
+    return {
+        period: new Date(startedAt * 1000).toISOString(),
+        activityDetails: { instanceId, referenceId: RAID_HASH, directorActivityHash: RAID_HASH },
+        values: {},
+    };
+}
+
 /**
  * A copy of `pgcr` with Entries `i` and `j` swapped. For permuting a captured fixture rather than
  * capturing a new one: Entry order is not time order, so a test that depends on which Entry comes

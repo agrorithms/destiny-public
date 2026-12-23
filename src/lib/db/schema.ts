@@ -167,10 +167,11 @@ export function initializeSchema(db: Database.Database): void {
 
     // Migration guard for denormalized last-seen time on players: the max
     // pgcrs.ended_at across PGCRs the player appears in. Maintained at insert
-    // (insertFullPGCR) and backfilled once via scripts/backfill-last-seen.ts.
-    // Lets the tiered bucket selection read players directly instead of
+    // (insertFullPGCR), filled for a new player by upsertPlayer and bulkUpsertPlayers,
+    // and backfilled once via scripts/backfill-last-seen.ts.
+    // Lets the History Crawl's pick read players directly instead of
     // aggregating the full pgcr_players ⋈ pgcrs join every crawl cycle.
-    // Nullable: NULL means "never seen in a PGCR" → cold bucket.
+    // Nullable: NULL means no stored PGCR has set it, and the pick skips the player.
     try {
         db.prepare(`ALTER TABLE players ADD COLUMN last_seen_at INTEGER`).run();
     } catch {
@@ -179,11 +180,11 @@ export function initializeSchema(db: Database.Database): void {
 
     // Migration guards for crawl scheduling, decoupled from the coverage
     // watermark (last_crawled_at, advanced only on a clean successful crawl):
-    //   last_attempt_at      — bumped on EVERY crawl attempt; buckets order by it,
+    //   last_attempt_at      — bumped on EVERY crawl attempt; the pick orders by it,
     //                          so a failed crawl goes to the back of the line
     //                          instead of being re-picked every cycle.
     //   consecutive_failures — drives exponential backoff + auto-deactivation.
-    //   next_eligible_at     — "snooze until"; buckets skip rows still backing off.
+    //   next_eligible_at     — "snooze until"; the pick skips rows still backing off.
     try {
         db.prepare(`ALTER TABLE players ADD COLUMN last_attempt_at INTEGER DEFAULT 0`).run();
         // Seed sane ordering for pre-existing rows (no-op for fresh DBs).
@@ -272,20 +273,20 @@ export function initializeSchema(db: Database.Database): void {
       ON pgcrs(ended_at, period, raid_key, completed, activity_was_started_from_beginning);
   `);
 
-    // Indexes on the players columns the crawler's bucket picks read. The hot/warm picks
-    // filter by last_seen_at range and order by last_attempt_at. With ANALYZE stats (prod,
-    // maintenance.ts) the planner answers them from idx_players_session_poll and sorts the
-    // result; on a Tracker with no sqlite_stat1 the hot pick walks idx_players_last_attempt
-    // instead. idx_players_last_seen and idx_players_last_seen_attempt are kept but not chosen
-    // for them. The cold pick orders by last_attempt_at alone and walks idx_players_last_attempt,
-    // stopping at the LIMIT. idx_players_priority (priority was never written) is dropped:
-    // the old cold pick walked it for its priority DESC prefix but still sorted every row by
-    // last_attempt_at, and no other query orders by players.priority.
+    // The History Crawl's pick (getRecentRaidersToCrawl) reads a last_seen_at range and sorts it by
+    // last_attempt_at. Any index led by last_seen_at serves it at the same cost, and which one the
+    // planner takes depends on its statistics: idx_players_session_poll below, or
+    // idx_players_last_seen. idx_players_last_seen_attempt was never the one taken. Measured on a
+    // prod-sized copy (x86): about 75 ms for a 48-hour range, about 115 ms for 100 hours.
+    //
+    // Two indexes are retired, and dropped here from a Tracker that still has them:
+    // idx_players_last_attempt served only the old cold pick, and idx_players_priority a column
+    // nothing ever wrote.
     db.exec(`
     CREATE INDEX IF NOT EXISTS idx_players_last_seen ON players(last_seen_at, last_crawled_at);
     CREATE INDEX IF NOT EXISTS idx_players_last_seen_attempt ON players(last_seen_at, last_attempt_at);
     DROP INDEX IF EXISTS idx_players_priority;
-    CREATE INDEX IF NOT EXISTS idx_players_last_attempt ON players(last_attempt_at);
+    DROP INDEX IF EXISTS idx_players_last_attempt;
   `);
 
     // Index for active-session candidate selection: the recency-window scan orders by

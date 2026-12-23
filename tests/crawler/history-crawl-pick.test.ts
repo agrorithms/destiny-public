@@ -1,0 +1,213 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CrawlerConfig } from '@/lib/crawler';
+import { enqueueCrawl, requestHistoryCrawl } from '@/lib/db/queries';
+import { resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { bungieEnvelope, buildInactiveProfile } from '../helpers/bungie-profile-builder';
+import { resetTestDb } from '../helpers/db';
+import { buildEntry, buildPGCR, buildRaidActivity } from '../helpers/pgcr-builder';
+import { hoursAgo, nowSec, seedPlayer, seedRaider, seedRunEndingAt } from '../helpers/seed';
+
+/**
+ * Whose raid history the crawl loop asks Bungie for (ADR 0011): recent raiders in turn, with the
+ * recency window counted back from the newest raid the scanner stored, so that a stopped scanner
+ * doesn't empty it.
+ *
+ * Driven through startCrawler with only `fetch` stubbed; what is asserted is the requests Bungie
+ * got. setTimeout and Date are faked together because Bungie's rate limiter waits on both. The
+ * crawler reads its knobs when it loads and keeps run state at module level, so every test imports
+ * a fresh copy.
+ */
+
+const CYCLE_MS = 10_000;
+const HISTORY_URL = /\/Account\/(\d+)\/Character\/\d+\/Stats\/Activities\/\?(.*)$/;
+const PROFILE_URL = /\/Profile\/(\d+)\//;
+
+const A = '4611686018480000001';
+const B = '4611686018480000002';
+const C = '4611686018480000003';
+const D = '4611686018480000004';
+
+let stopCrawler: (() => void) | undefined;
+let historyRequests: Array<{ membershipId: string; count: string | null }>;
+
+/** A raid Bungie has and the Tracker doesn't: it shows in the history of every player in it. */
+interface UnstoredRaid { instanceId: string; startedAt: number; players: string[] }
+
+/** Bungie knows every player, and has no raid the Tracker is missing unless one is passed. */
+function stubBungie(unstored?: UnstoredRaid): void {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const history = HISTORY_URL.exec(url);
+        if (history) {
+            historyRequests.push({ membershipId: history[1], count: new URLSearchParams(history[2]).get('count') });
+            const activities = unstored?.players.includes(history[1])
+                ? [buildRaidActivity(unstored.instanceId, unstored.startedAt)]
+                : [];
+            return Response.json(bungieEnvelope({ activities }));
+        }
+        if (unstored && url.includes(`/PostGameCarnageReport/${unstored.instanceId}/`)) {
+            const period = new Date(unstored.startedAt * 1000).toISOString();
+            const entries = unstored.players.map((membershipId) => buildEntry({ membershipId }));
+            return Response.json(bungieEnvelope(buildPGCR({ instanceId: unstored.instanceId, period, entries })));
+        }
+        const profile = PROFILE_URL.exec(url);
+        if (profile) return Response.json(bungieEnvelope(buildInactiveProfile({ membershipId: profile[1] })));
+        throw new Error(`Unexpected Bungie request in test: ${url}`);
+    });
+}
+
+/** Starts the crawler and lets it finish `cycles` crawl cycles, one player at a time. */
+async function runCycles(cycles: number, config: Partial<CrawlerConfig> = {}): Promise<void> {
+    vi.resetModules();
+    const crawler = await import('@/lib/crawler');
+    stopCrawler = crawler.stopCrawler;
+    await crawler.startCrawler({ intervalMs: CYCLE_MS, crawlConcurrency: 1, enableActiveSessionPolling: false, ...config });
+    await vi.advanceTimersByTimeAsync(cycles * CYCLE_MS - 1);
+}
+
+const askedFor = () => historyRequests.map((r) => r.membershipId);
+
+/** The newest raid the scanner stored, ended `hours` ago, with nobody in it the Tracker follows. */
+function seedNewestScannerRaid(hours: number): void {
+    seedRunEndingAt(hoursAgo(hours), { instanceId: '17000000001', source: 'scanner', completedBy: ['1'] });
+}
+
+beforeEach(() => {
+    resetMaintenanceState();
+    resetTestDb();
+    historyRequests = [];
+    stubBungie();
+    vi.stubEnv('CRAWLER_HISTORY_WINDOW_HOURS', undefined);
+    vi.stubEnv('CRAWLER_HOT_RECRAWL_COUNT', undefined);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+});
+
+afterEach(() => {
+    stopCrawler?.();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+});
+
+describe('the players a crawl cycle asks Bungie about', () => {
+    it('are recent raiders only: nobody who last raided before the window, is backing off or is inactive', async () => {
+        seedNewestScannerRaid(0);
+        seedRaider(A, { lastSeenAt: hoursAgo(47) });
+        seedRaider(B, { lastSeenAt: hoursAgo(49) });
+        seedRaider(C, { lastSeenAt: hoursAgo(1), nextEligibleAt: nowSec() + 86_400 });
+        seedRaider(D, { lastSeenAt: hoursAgo(1), active: false });
+        seedPlayer('4611686018480000005');
+
+        await runCycles(1);
+        expect(askedFor()).toEqual([A]);
+    });
+
+    it('rotate over successive cycles, the one attempted longest ago first', async () => {
+        seedNewestScannerRaid(0);
+        seedRaider(A, { lastSeenAt: hoursAgo(1), lastAttemptAt: 300 });
+        seedRaider(B, { lastSeenAt: hoursAgo(20), lastAttemptAt: 100 });
+        seedRaider(C, { lastSeenAt: hoursAgo(40), lastAttemptAt: 200 });
+
+        await runCycles(3, { maxPlayersPerCycle: 1 });
+        expect(askedFor()).toEqual([B, C, A]);
+    });
+
+    it('fill the cycle up to its player limit, 15 activities a page', async () => {
+        seedNewestScannerRaid(0);
+        seedRaider(A, { lastSeenAt: hoursAgo(1), lastAttemptAt: 1 });
+        seedRaider(B, { lastSeenAt: hoursAgo(30), lastAttemptAt: 2 });
+        seedRaider(C, { lastSeenAt: hoursAgo(40), lastAttemptAt: 3 });
+
+        await runCycles(1, { maxPlayersPerCycle: 2 });
+        expect(historyRequests).toEqual([{ membershipId: A, count: '15' }, { membershipId: B, count: '15' }]);
+    });
+});
+
+describe('the recency window', () => {
+    it('is counted from the newest scanner raid, so 52 hours into an outage it still holds who was raiding when it began', async () => {
+        seedNewestScannerRaid(52);
+        seedRaider(A, { lastSeenAt: hoursAgo(53), lastAttemptAt: 1 });
+        seedRaider(B, { lastSeenAt: hoursAgo(99), lastAttemptAt: 2 });
+        // Found by the crawl since the scanner stopped.
+        seedRaider(C, { lastSeenAt: hoursAgo(2), lastAttemptAt: 3 });
+        seedRaider(D, { lastSeenAt: hoursAgo(101), lastAttemptAt: 4 });
+
+        await runCycles(1);
+        expect(askedFor()).toEqual([A, B, C]);
+    });
+
+    it('takes in a player the Tracker first meets in a raid the crawl found during the outage', async () => {
+        seedNewestScannerRaid(52);
+        seedRaider(A, { lastSeenAt: hoursAgo(53) });
+        stubBungie({ instanceId: '17000000002', startedAt: hoursAgo(5), players: [A, B] });
+
+        await runCycles(2);
+        expect(askedFor()).toEqual([A, B, A]);
+    });
+
+    it('is counted from now when the scanner has stored no raid', async () => {
+        seedRaider(A, { lastSeenAt: hoursAgo(47) });
+        seedRaider(B, { lastSeenAt: hoursAgo(49) });
+
+        await runCycles(1);
+        expect(askedFor()).toEqual([A]);
+    });
+
+    it('is as long as CRAWLER_HISTORY_WINDOW_HOURS says', async () => {
+        vi.stubEnv('CRAWLER_HISTORY_WINDOW_HOURS', '10');
+        seedNewestScannerRaid(0);
+        seedRaider(A, { lastSeenAt: hoursAgo(9) });
+        seedRaider(B, { lastSeenAt: hoursAgo(11) });
+
+        await runCycles(1);
+        expect(askedFor()).toEqual([A]);
+    });
+});
+
+describe('queued players', () => {
+    it('are asked about before the pick, and only once when the pick would take them too', async () => {
+        seedNewestScannerRaid(0);
+        seedRaider(A, { lastSeenAt: hoursAgo(1), lastAttemptAt: 1 });
+        seedRaider(B, { lastSeenAt: hoursAgo(1), lastAttemptAt: 2 });
+        seedPlayer(C);
+        seedRaider(D, { lastSeenAt: hoursAgo(1), lastAttemptAt: 3 });
+        requestHistoryCrawl(C, 3);
+        enqueueCrawl([{ membershipId: B, membershipType: 3 }], 'session_end', 100);
+
+        const log = vi.spyOn(console, 'log');
+        await runCycles(1, { maxPlayersPerCycle: 2 });
+        expect(askedFor()).toEqual([B, C, A, D]);
+        // The verify skill tells people to look for this line.
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('Draining 2 players from crawl_queue'));
+    });
+
+    it('leave the queue once asked about, so the next cycle does not ask again', async () => {
+        seedPlayer(A);
+        requestHistoryCrawl(A, 3);
+
+        await runCycles(2);
+        expect(askedFor()).toEqual([A]);
+    });
+});
+
+describe('a cycle with nobody to ask about', () => {
+    const saidNobody = (log: { mock: { calls: unknown[][] } }) =>
+        log.mock.calls.some(([line]) => String(line).includes('No players to crawl'));
+
+    it('says so, and the next one picks up a player who has raided since', async () => {
+        seedNewestScannerRaid(0);
+        seedPlayer(A);
+        const log = vi.spyOn(console, 'log');
+
+        await runCycles(1);
+        expect(askedFor()).toEqual([]);
+        expect(saidNobody(log)).toBe(true);
+
+        log.mockClear();
+        seedRaider(A, { lastSeenAt: hoursAgo(0) });
+        await vi.advanceTimersByTimeAsync(CYCLE_MS);
+        expect(askedFor()).toEqual([A]);
+        expect(saidNobody(log)).toBe(false);
+    });
+});

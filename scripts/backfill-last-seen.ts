@@ -1,7 +1,7 @@
 /**
  * Backfill `players.last_seen_at` — the denormalized max `pgcrs.ended_at` across
  * every PGCR a player appears in. Replaces the per-cycle pgcr_players ⋈ pgcrs
- * aggregation in the tiered crawl bucket selection (and active-session polling).
+ * aggregation in the History Crawl's pick (and active-session polling).
  *
  * One-time, resumable, batched. Run with ingestion (crawler/scanner/discover)
  * stopped — the sweep takes a write lock. Safe to re-run / resume; the value is
@@ -10,10 +10,11 @@
  *   npm run backfill-last-seen           # or: npx tsx scripts/backfill-last-seen.ts
  *   npx tsx scripts/backfill-last-seen.ts --batch 50000 --start-rowid 200000
  *
- * Players with no completed PGCRs are left NULL (→ cold bucket), matching the
- * pre-denorm "never seen → cold" behavior. The same column migration lives in
+ * Players with no completed PGCRs are left NULL, and the History Crawl's pick skips
+ * them until a PGCR they appear in is stored. The same column migration lives in
  * src/lib/db/schema.ts so fresh/dev DBs get it automatically; ongoing values are
- * maintained by insertFullPGCR. This script is the controlled historical fill.
+ * maintained by insertFullPGCR, and filled for a new player by upsertPlayer and
+ * bulkUpsertPlayers. This script is the controlled historical fill.
  */
 import 'dotenv/config';
 import type Database from 'better-sqlite3';
@@ -147,7 +148,7 @@ function main(): void {
 
         const populated = count(db, `SELECT COUNT(*) AS n FROM players WHERE last_seen_at IS NOT NULL`);
         const stillNull = count(db, `SELECT COUNT(*) AS n FROM players WHERE last_seen_at IS NULL`);
-        log(`Final: ${populated.toLocaleString()} populated, ${stillNull.toLocaleString()} NULL (players with no completed PGCR → cold bucket).`);
+        log(`Final: ${populated.toLocaleString()} populated, ${stillNull.toLocaleString()} NULL (players with no completed PGCR; the History Crawl skips them).`);
         log('Backfill finished. Run `npm run db-cleanup` to VACUUM/ANALYZE.');
     } finally {
         db.close();

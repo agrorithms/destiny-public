@@ -333,7 +333,7 @@ async function getRaidActivitiesUntilKnown(
 }
 
 export interface CrawlPlayerOptions {
-    /** Activities to fetch per page (hot/queue: 15, warm/cold: 50). Default 25. */
+    /** Activities to fetch per page. Default 25; the crawl loop passes CRAWLER_HOT_RECRAWL_COUNT (15). */
     pageCount?: number;
     /** Maximum pages to paginate per character. Default 5. */
     maxPages?: number;

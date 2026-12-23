@@ -144,8 +144,8 @@ describe('players.last_seen_at maintenance', () => {
 
     it('never moves backwards when an older run is ingested late', () => {
         // The scanner backfills runs out of order, so an old PGCR routinely arrives
-        // after a newer one. Moving last_seen_at backwards would demote an active
-        // player into the cold crawl bucket.
+        // after a newer one. Moving last_seen_at backwards would drop an active
+        // player out of the History Crawl's pick.
         const recent = hoursAgo(1);
         seedPlayer('p1');
         seedRun({ instanceId: '1', period: recent, completedBy: ['p1'], activityDurationSeconds: 1800 });
@@ -168,7 +168,7 @@ describe('players.last_seen_at maintenance', () => {
 
     it('advances for a player who did not complete the run', () => {
         // last_seen_at tracks presence, not achievement — someone who joined and
-        // left was still online, and the crawl buckets care about that.
+        // left was still online, and the History Crawl's pick cares about that.
         const period = hoursAgo(2);
         seedPlayer('p2');
         seedRun({

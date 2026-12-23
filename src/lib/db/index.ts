@@ -6,7 +6,7 @@ import { isDbQuiesceActive } from '../maintenance/state';
 
 export const DB_PATH = process.env.RAID_TRACKER_DB_PATH
     ? path.resolve(process.env.RAID_TRACKER_DB_PATH)
-    : path.join(process.cwd(), 'data', 'raid-tracker.db');
+    : path.join(/* turbopackIgnore: true */ process.cwd(), 'data', 'raid-tracker.db');
 
 // Next.js production builds can instantiate this module once per server entrypoint
 // (instrumentation, each route bundle), so a bare module-level singleton yields one

@@ -5,7 +5,7 @@ const DATA_DIR = process.env.RAID_TRACKER_DATA_DIR
     ? path.resolve(process.env.RAID_TRACKER_DATA_DIR)
     : process.env.RAID_TRACKER_DB_PATH
         ? path.dirname(path.resolve(process.env.RAID_TRACKER_DB_PATH))
-        : path.join(process.cwd(), 'data');
+        : path.join(/* turbopackIgnore: true */ process.cwd(), 'data');
 const STATE_PATH = path.join(DATA_DIR, 'maintenance-state.json');
 const SNAPSHOT_DIR = path.join(DATA_DIR, 'maintenance-snapshots');
 const CLEANUP_LEASE_PATH = path.join(DATA_DIR, 'maintenance-cleanup.lease');

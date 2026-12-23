@@ -1,8 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/active-sessions/route';
 import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
-import { PAUSE_FIXED_SECONDS, PAUSE_GRACE_SECONDS, resetMaintenanceState } from '../helpers/bungie-maintenance';
+import {
+    PAUSE_FIXED_SECONDS,
+    PAUSE_GRACE_SECONDS,
+    maintenanceStateFile,
+    resetMaintenanceState,
+} from '../helpers/bungie-maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
 import { seedActiveSession, seedPlayer } from '../helpers/seed';
@@ -105,5 +112,26 @@ describe('GET /api/active-sessions during a Maintenance Pause', () => {
     it.each(['?raid=not_a_raid', '?limit=0'])('still refuses a bad request (%s)', async (query) => {
         recordBungieMaintenancePause('test');
         expect((await list(query)).http).toBe(400);
+    });
+
+    // A damaged state file reads as no pause, so the failure is the data directory itself: a file
+    // stands where it should be.
+    it('answers with its JSON error when the maintenance state cannot be read', async () => {
+        const dataDir = path.dirname(maintenanceStateFile());
+        const movedAside = `${dataDir}-aside`;
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        fs.renameSync(dataDir, movedAside);
+        try {
+            fs.writeFileSync(dataDir, '');
+            const { http, cacheControl, body } = await list();
+            expect(http).toBe(500);
+            expect(cacheControl).toBe('no-store');
+            expect(body).toEqual({ error: 'Internal server error' });
+        } finally {
+            fs.rmSync(dataDir, { force: true });
+            fs.renameSync(movedAside, dataDir);
+            vi.restoreAllMocks();
+        }
     });
 });

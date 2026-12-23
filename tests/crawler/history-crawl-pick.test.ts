@@ -4,6 +4,7 @@ import { enqueueCrawl, requestHistoryCrawl } from '@/lib/db/queries';
 import { resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { bungieEnvelope, buildInactiveProfile } from '../helpers/bungie-profile-builder';
 import { resetTestDb } from '../helpers/db';
+import { buildEntry, buildPGCR, RAID_HASH } from '../helpers/pgcr-builder';
 import { hoursAgo, nowSec, seedPlayer, seedRaider, seedRun } from '../helpers/seed';
 
 /**
@@ -29,14 +30,25 @@ const D = '4611686018480000004';
 let stopCrawler: (() => void) | undefined;
 let historyRequests: Array<{ membershipId: string; count: string | null }>;
 
-/** Bungie knows every player, and none has a raid the Tracker is missing. */
-function stubBungie(): void {
+/** A raid Bungie has and the Tracker doesn't: it shows in the history of every player in it. */
+interface UnstoredRaid { instanceId: string; startedAt: number; players: string[] }
+
+/** Bungie knows every player, and has no raid the Tracker is missing unless one is passed. */
+function stubBungie(unstored?: UnstoredRaid): void {
+    const period = unstored && new Date(unstored.startedAt * 1000).toISOString();
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
         const url = String(input);
         const history = HISTORY_URL.exec(url);
         if (history) {
             historyRequests.push({ membershipId: history[1], count: new URLSearchParams(history[2]).get('count') });
-            return Response.json(bungieEnvelope({ activities: [] }));
+            const activities = unstored?.players.includes(history[1])
+                ? [{ period, activityDetails: { instanceId: unstored.instanceId, referenceId: RAID_HASH, directorActivityHash: RAID_HASH }, values: {} }]
+                : [];
+            return Response.json(bungieEnvelope({ activities }));
+        }
+        if (unstored && url.includes(`/PostGameCarnageReport/${unstored.instanceId}/`)) {
+            const entries = unstored.players.map((membershipId) => buildEntry({ membershipId }));
+            return Response.json(bungieEnvelope(buildPGCR({ instanceId: unstored.instanceId, period, entries })));
         }
         const profile = PROFILE_URL.exec(url);
         if (profile) return Response.json(bungieEnvelope(buildInactiveProfile({ membershipId: profile[1] })));
@@ -122,6 +134,15 @@ describe('the recency window', () => {
 
         await runCycles(1);
         expect(askedFor()).toEqual([A, B, C]);
+    });
+
+    it('takes in a player the Tracker first meets in a raid the crawl found during the outage', async () => {
+        seedNewestScannerRaid(52);
+        seedRaider(A, { lastSeenAt: hoursAgo(53) });
+        stubBungie({ instanceId: '17000000002', startedAt: hoursAgo(5), players: [A, B] });
+
+        await runCycles(2);
+        expect(askedFor()).toEqual([A, B, A]);
     });
 
     it('is counted from now when the scanner has stored no raid', async () => {

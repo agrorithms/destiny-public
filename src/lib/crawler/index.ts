@@ -206,10 +206,6 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
         displayName: r.displayName ?? r.membershipId,
     }));
 
-    if (queuedPlayers.length > 0) {
-        console.log(`[CRAWLER] Draining ${queuedPlayers.length} players from crawl_queue`);
-    }
-
     // --- Step 2: Pick recent raiders ---
     // The window counts back from the newest raid the scanner stored, not from now: in a long
     // outage, "recent" from now would drop the players who were raiding when the scanner stopped.
@@ -220,14 +216,11 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
         [...queueIds]
     );
 
-    console.log(
-        `[CRAWLER] Picked ${pickedPlayers.length} recent raiders` +
-        (queuedPlayers.length > 0 ? ` + ${queuedPlayers.length} queued` : '')
-    );
+    console.log(`[CRAWLER] Draining ${queuedPlayers.length} players from crawl_queue, picked ${pickedPlayers.length} recent raiders`);
 
-    const playersToCrawl = [...queuedPlayers, ...pickedPlayers];
+    const allTasks = [...queuedPlayers, ...pickedPlayers];
 
-    if (playersToCrawl.length === 0) {
+    if (allTasks.length === 0) {
         console.log('⚠️ No players to crawl: none queued, and none eligible who raided recently. On a new database, run the discovery tool first.');
         return { playersCrawled: 0, newPGCRs: 0, newPlayersDiscovered: 0 };
     }
@@ -242,12 +235,12 @@ async function crawlCycle(config: CrawlerConfig): Promise<{
     let totalNewPlayersDiscovered = 0;
     let crawledCount = 0;
     let maintenanceDetected = false;
-    const halfMilestone = Math.max(1, Math.floor(playersToCrawl.length / 2));
-    const fullMilestone = playersToCrawl.length;
+    const halfMilestone = Math.max(1, Math.floor(allTasks.length / 2));
+    const fullMilestone = allTasks.length;
     const reachedMilestones = new Set<number>();
 
     await processWithConcurrency(
-        playersToCrawl,
+        allTasks,
         config.crawlConcurrency,
         async (player) => {
             if (shouldStop || maintenanceDetected) {

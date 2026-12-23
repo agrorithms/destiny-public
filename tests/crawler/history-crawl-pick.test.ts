@@ -87,6 +87,7 @@ afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
 });
 
 describe('the players a crawl cycle asks Bungie about', () => {
@@ -174,7 +175,31 @@ describe('queued players', () => {
         requestHistoryCrawl(C, 3);
         enqueueCrawl([{ membershipId: B, membershipType: 3 }], 'session_end', 100);
 
+        const log = vi.spyOn(console, 'log');
         await runCycles(1, { maxPlayersPerCycle: 2 });
         expect(askedFor()).toEqual([B, C, A, D]);
+        // The verify skill tells people to look for this line.
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('Draining 2 players from crawl_queue'));
+    });
+});
+
+describe('a cycle with nobody to ask about', () => {
+    const saidNobody = (log: { mock: { calls: unknown[][] } }) =>
+        log.mock.calls.some(([line]) => String(line).includes('No players to crawl'));
+
+    it('says so, and the next one picks up a player who has raided since', async () => {
+        seedNewestScannerRaid(0);
+        seedPlayer(A);
+        const log = vi.spyOn(console, 'log');
+
+        await runCycles(1);
+        expect(askedFor()).toEqual([]);
+        expect(saidNobody(log)).toBe(true);
+
+        log.mockClear();
+        seedRaider(A, { lastSeenAt: hoursAgo(0) });
+        await vi.advanceTimersByTimeAsync(CYCLE_MS);
+        expect(askedFor()).toEqual([A]);
+        expect(saidNobody(log)).toBe(false);
     });
 });

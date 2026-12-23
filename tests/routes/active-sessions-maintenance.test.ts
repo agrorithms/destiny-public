@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/active-sessions/route';
 import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
-import { resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { PAUSE_FIXED_SECONDS, PAUSE_GRACE_SECONDS, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
 import { seedActiveSession, seedPlayer } from '../helpers/seed';
@@ -15,8 +15,6 @@ import { seedActiveSession, seedPlayer } from '../helpers/seed';
  */
 
 const PLAYER_ID = '4611686018488960001';
-const FIXED = 300;
-const GRACE = 120;
 const BUNGIE_MESSAGE =
     "Bungie's API is down for maintenance, so live fireteams can't be checked. They'll be listed here again once it's back.";
 const DATABASE_MESSAGE = 'Database maintenance is in progress. Active sessions are temporarily unavailable.';
@@ -57,7 +55,7 @@ afterEach(() => {
 describe('GET /api/active-sessions during a Maintenance Pause', () => {
     it.each([
         ['the pause', 10],
-        ['its grace', FIXED + 10],
+        ['its grace', PAUSE_FIXED_SECONDS + 10],
     ])('lists nothing and says Bungie is down during %s, leaving the stored rows alone', async (_name, secondsIn) => {
         const before = storedRows();
         recordBungieMaintenancePause('test');
@@ -81,7 +79,7 @@ describe('GET /api/active-sessions during a Maintenance Pause', () => {
 
     it('lists the stored sessions again once the pause has ended', async () => {
         recordBungieMaintenancePause('test');
-        advance(FIXED + GRACE);
+        advance(PAUSE_FIXED_SECONDS + PAUSE_GRACE_SECONDS);
 
         const { body } = await list();
         expect(body.maintenance).toBeUndefined();

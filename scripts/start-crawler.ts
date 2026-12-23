@@ -19,6 +19,11 @@ const CRAWLER_CONFIG = {
     cleanupMaxAgeHours: parseInt(process.env.CRAWLER_CLEANUP_MAX_AGE_HOURS || '720', 10),
     // CRAWLER_HISTORY_WINDOW_HOURS (default 48): the History Crawl picks players who last raided no
     // more than this long before the newest raid the scanner stored. Read in src/lib/crawler/index.ts.
+    // SCANNER_LAG_THRESHOLD_SEC (default 900): past this Scanner Lag, or with no scanner raid stored,
+    // a cycle picks CRAWLER_MAX_PLAYERS_PER_CYCLE players and session ends queue History Crawls. The
+    // web processes read it too, for /api/status. Read in src/lib/scanner-lag.ts.
+    // CRAWLER_HISTORY_TRICKLE_PER_CYCLE (default 3): the players a cycle picks otherwise, never more
+    // than CRAWLER_MAX_PLAYERS_PER_CYCLE. Read in src/lib/crawler/index.ts.
     // CRAWLER_MEMBER_RESOLVE_LIMIT (default 25): max unknown fireteam members resolved to
     // Name#Code per active-session cycle via GetLinkedProfiles. Read in src/lib/crawler/active-sessions.ts.
     // ACTIVE_SESSION_POLL_REQUEST_MAX_PER_CYCLE (default 20): poll requests for players with no

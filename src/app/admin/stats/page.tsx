@@ -2,6 +2,7 @@ import { getSystemStats, type SystemStats } from '@/lib/system-stats';
 import { isDatabaseMaintenanceError } from '@/lib/db';
 import { readAdminStatsSnapshot } from '@/lib/maintenance/snapshots';
 import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
+import { getScannerLag, isScannerBehind } from '@/lib/scanner-lag';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,9 +63,10 @@ export default async function AdminStatsPage() {
         snapshotGeneratedAt = snapshot.snapshotGeneratedAt;
     }
 
-    // Scanner Lag: how long ago the newest scanner-stored raid ended. Absent from snapshots
-    // saved before the field existed, hence the ?? null.
-    const scannerLag = stats.secondsSinceScannerRaid ?? null;
+    // The same number and rule the crawler switches on, so the lag and the mode beside it always
+    // agree: counted from the end of a Maintenance Pause when that is later, unlike the raw age.
+    // The age is absent from snapshots saved before the field existed, hence the ?? null.
+    const scannerLag = getScannerLag({ ...stats, secondsSinceScannerRaid: stats.secondsSinceScannerRaid ?? null });
 
     return (
         <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
@@ -137,7 +139,8 @@ export default async function AdminStatsPage() {
             <section className="ui-card p-4">
                 <h2 className="text-lg font-semibold ui-text-primary mb-3">Scanner</h2>
                 <div className="text-sm ui-text-secondary mb-3">
-                    Scanner Lag: <span className="ui-text-primary">{scannerLag === null ? 'none stored yet' : formatDuration(scannerLag)}</span>
+                    Scanner Lag: <span className="ui-text-primary">{scannerLag.seconds === null ? 'none stored yet' : formatDuration(scannerLag.seconds)}</span>
+                    {' · '}History Crawl: <span className="ui-text-primary">{isScannerBehind(scannerLag) ? 'full rate' : 'trickle'}</span>
                 </div>
                 {stats.scanner ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">

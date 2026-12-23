@@ -9,7 +9,7 @@ export interface ScannerLag {
     /** Counted from the end of the last Maintenance Pause when that is later; null when the scanner has stored nothing. */
     seconds: number | null;
     thresholdSec: number;
-    /** False when `seconds` is null: a caller that reads "never stored a raid" as behind must check for it. */
+    /** False when `seconds` is null. For a caller that reads "never stored a raid" as behind, use `isScannerBehind()`. */
     overThreshold: boolean;
 }
 
@@ -25,4 +25,13 @@ export function getScannerLag(
     const thresholdSec = Math.max(MIN_THRESHOLD_SEC, envSeconds('SCANNER_LAG_THRESHOLD_SEC', DEFAULT_THRESHOLD_SEC));
 
     return { seconds, thresholdSec, overThreshold: seconds !== null && seconds > thresholdSec };
+}
+
+/**
+ * Whether the History Crawl has to cover for the scanner: at full rate and on every session end when
+ * true, a trickle when false. Unlike `/api/status`, a scanner that has stored nothing counts as
+ * behind, so a Tracker that has no scanner still gets crawled.
+ */
+export function isScannerBehind(lag: ScannerLag): boolean {
+    return lag.seconds === null || lag.overThreshold;
 }

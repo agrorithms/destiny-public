@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CrawlerConfig } from '@/lib/crawler';
-import { enqueueCrawl, requestHistoryCrawl } from '@/lib/db/queries';
+import { deleteExpiredPGCRBatch, enqueueCrawl, requestHistoryCrawl } from '@/lib/db/queries';
 import { resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { bungieEnvelope, buildActiveProfile, buildInactiveProfile } from '../helpers/bungie-profile-builder';
 import { resetTestDb, testDb } from '../helpers/db';
@@ -232,6 +232,27 @@ describe('how many recent raiders a cycle takes', () => {
         expect(await nextCycleTakes(intervalMs)).toBe(3);
         expect(switches()).toHaveLength(2);
         expect(switches()[1]).toMatch(/trickle.*\b590s/);
+    });
+
+    // Cleanup deletes old raids, so a scanner stopped for the whole retention time ends up here.
+    it('goes to the full rate when the last scanner raid is deleted, and the log says there is none', async () => {
+        seedEveryone();
+        seedNewestScannerRaid(0);
+        await runCycles(1);
+
+        const log = vi.spyOn(console, 'log');
+        deleteExpiredPGCRBatch(nowSec(), 500);
+        expect(await nextCycleTakes(CYCLE_MS)).toBe(5);
+        expect(log).toHaveBeenCalledWith(expect.stringMatching(/full rate.*no scanner raid/));
+    });
+
+    // The first cycle after a restart logs no switch, so this line is what says the mode then.
+    it.each([['full rate', 1], ['trickle', 0]])('is named in every cycle\'s log line: %s', async (mode, hours) => {
+        seedNewestScannerRaid(hours);
+        const log = vi.spyOn(console, 'log');
+
+        await runCycles(1);
+        expect(log).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`picked 0 .*${mode}`)));
     });
 
     it('is decided by a restarted crawler from the lag alone, whatever it was doing before', async () => {

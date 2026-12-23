@@ -10,7 +10,8 @@ import {
 import { generateMaintenanceSnapshots } from '../maintenance/snapshots';
 
 const DEFAULT_MAINTENANCE_PAUSE_MS = 300000;
-const CLEANUP_DELAY_MS = 300000;
+// Shorter than the pause, so one maintenance answer is enough for the cleanup to become eligible.
+const CLEANUP_DELAY_MS = 60000;
 const CLEANUP_COOLDOWN_MS = 48 * 60 * 60 * 1000;
 const QUIESCE_GRACE_MS = 3000;
 const CLEANUP_RETRY_WINDOW_MS = 30000;
@@ -40,6 +41,14 @@ function getCleanupDelayMs(): number {
     return Number.isFinite(configured) && configured > 0
         ? configured
         : CLEANUP_DELAY_MS;
+}
+
+/**
+ * Only the exact string 'true' turns the cleanup on: a typo leaves it off, the safe side while a
+ * kill during it still leaves the database shut (docs/env-vars.md).
+ */
+function isCleanupEnabled(): boolean {
+    return process.env.BUNGIE_MAINTENANCE_CLEANUP_ENABLED === 'true';
 }
 
 function getQuiesceGraceMs(): number {
@@ -239,7 +248,10 @@ export async function maybeRunDowntimeCleanup(source: string, shouldStop?: () =>
         return;
     }
 
-    if (!isCleanupEligibleNow()) {
+    // The switch only stops a pause from starting a cleanup. Letting go of the database for one
+    // run by hand (scripts/run-db-maintenance.ts) doesn't depend on it: the quiesce check above
+    // does that first, and so does waitForBungieMaintenancePause after this returns.
+    if (!isCleanupEnabled() || !isCleanupEligibleNow()) {
         return;
     }
 
@@ -288,6 +300,7 @@ export function recordBungieMaintenancePause(source: string): BungieMaintenanceS
         const eventStartedAt = currentlyActive
             ? current.maintenanceEventStartedAt || now
             : now;
+        const newEventCleanupStatus = isCleanupEnabled() ? 'pending' : 'idle';
 
         return {
             ...current,
@@ -295,7 +308,7 @@ export function recordBungieMaintenancePause(source: string): BungieMaintenanceS
             bungieMaintenanceUntil: Math.max(current.bungieMaintenanceUntil || 0, proposedUntil),
             maintenanceEventStartedAt: eventStartedAt,
             cleanupEligibleAt: eventStartedAt + getCleanupDelayMs(),
-            cleanupStatus: (currentlyActive || current.isVacuuming) ? current.cleanupStatus : 'pending',
+            cleanupStatus: (currentlyActive || current.isVacuuming) ? current.cleanupStatus : newEventCleanupStatus,
             cleanupStartedAt: (currentlyActive || current.isVacuuming) ? current.cleanupStartedAt : null,
             cleanupFinishedAt: (currentlyActive || current.isVacuuming) ? current.cleanupFinishedAt : null,
             cleanupError: (currentlyActive || current.isVacuuming) ? current.cleanupError : null,

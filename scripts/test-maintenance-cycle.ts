@@ -165,6 +165,8 @@ function buildWorkerEnv(port: number, baseInstanceId: bigint): NodeJS.ProcessEnv
         ACTIVE_SESSION_STALE_REVERIFY_LIMIT: '1',
         MOCK_BUNGIE_PORT: String(port),
         MOCK_BUNGIE_BASE_INSTANCE_ID: baseInstanceId.toString(),
+        // Off by default; the cycle this harness checks includes the Downtime Cleanup.
+        BUNGIE_MAINTENANCE_CLEANUP_ENABLED: 'true',
     };
 
     if (!prodTimings) {
@@ -177,7 +179,9 @@ function buildWorkerEnv(port: number, baseInstanceId: bigint): NodeJS.ProcessEnv
         baseEnv.MOCK_BUNGIE_RECOVERY_MS = '12000';
     } else {
         baseEnv.MOCK_BUNGIE_HEALTHY_MS = '6000';
-        baseEnv.MOCK_BUNGIE_DISABLED_MS = '330000';
+        // Inside the 300s pause: a mock still down when the pause ends would start a second event,
+        // which resets the finished cleanup's status before the harness can check it.
+        baseEnv.MOCK_BUNGIE_DISABLED_MS = '240000';
         baseEnv.MOCK_BUNGIE_RECOVERY_MS = '15000';
     }
 

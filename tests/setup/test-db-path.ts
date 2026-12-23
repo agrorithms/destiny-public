@@ -17,7 +17,8 @@ import { afterAll } from 'vitest';
  * dirname (maintenance/state.ts). That isolates maintenance-state.json too —
  * necessary because getDb() calls isDbQuiesceActive() on every invocation and
  * would otherwise throw DatabaseMaintenanceError for the whole suite if the real
- * database happened to be mid-vacuum.
+ * database happened to be mid-vacuum. RAID_TRACKER_DATA_DIR overrides that dirname,
+ * so one set in the shell is removed below.
  *
  * A temp file rather than `:memory:` because SQLite silently downgrades WAL for
  * in-memory databases. See docs/adr/0003.
@@ -26,6 +27,7 @@ import { afterAll } from 'vitest';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dff-test-'));
 
 process.env.RAID_TRACKER_DB_PATH = path.join(dir, 'test.db');
+delete process.env.RAID_TRACKER_DATA_DIR;
 
 // The only databases this process is allowed to open. Each connection compares its
 // own resolved path against its own sentinel and refuses anything else while VITEST

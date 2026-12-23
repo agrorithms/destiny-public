@@ -162,9 +162,9 @@ export function closeDb(): void {
 }
 
 export function openMaintenanceDb(): Database.Database {
-    // Deliberately NOT behind assertDbPathAllowed(): nothing in the test suite
-    // reaches this today. If you write a test that does, add the call — this
-    // opens a raw connection and its callers VACUUM through it.
+    // Same guard as getDb(): the Downtime Cleanup VACUUMs through this connection.
+    assertDbPathAllowed(DB_PATH, 'DFF_TEST_DB_SENTINEL', 'Tracker');
+
     fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
     const db = new Database(DB_PATH);
     configureDatabase(db);

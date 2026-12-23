@@ -141,7 +141,8 @@ never share one.
 
 ```
 tests/
-├── crawler/             the active-session poll and loop, against the test db with fetch stubbed
+├── crawler/             the active-session poll and loop, and the Downtime Cleanup, against the test db
+│                        with fetch stubbed
 ├── db/                  tests that need a database
 ├── fixtures/            captured Bungie PGCR JSON, the Archive seed, + README
 ├── helpers/             builders, seeding, db access — SHARED with e2e/
@@ -236,7 +237,7 @@ binds to the real database — and `resetTestDb()`'s `DELETE FROM`s land on your
 Don't reorder `setupFiles` in `vitest.config.ts` and don't convert `test-db-path.ts` into a helper
 that some test imports. `getDb()` refuses to open anything but the throwaway DB while `VITEST` is
 set, so a break fails loudly with `Refusing to open …` rather than silently destroying data.
-`openMaintenanceDb()` is deliberately left unguarded — see ADR 0003 for why.
+`openMaintenanceDb()`, which the Downtime Cleanup runs `VACUUM` through, has the same guard.
 
 The same applies per-database: `assertDbPathAllowed()` takes a path and a sentinel, and the Archive
 passes its own (`DFF_TEST_GOS10K_DB_SENTINEL`, minted in the same temp directory). A connection

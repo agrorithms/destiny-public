@@ -196,6 +196,8 @@ export default function PlayerSearch() {
         [results]
     );
 
+    const listed = open && !loading && !error && results.length > 0;
+
     const goToPlayer = (result: SearchResult) => {
         setOpen(false);
         router.push(`/player/${result.membershipType}/${result.membershipId}`);
@@ -262,6 +264,14 @@ export default function PlayerSearch() {
                     }}
                     onKeyDown={onInputKeyDown}
                     type="text"
+                    role="combobox"
+                    aria-label="Search player"
+                    aria-autocomplete="list"
+                    aria-haspopup="listbox"
+                    aria-expanded={listed}
+                    aria-controls={listed ? LISTBOX_ID : undefined}
+                    aria-activedescendant={listed && selectedIndex >= 0 ? optionId(results[selectedIndex]) : undefined}
+                    autoComplete="off"
                     placeholder="Search player"
                     className="w-full rounded-lg ui-input ui-focus-accent px-3 py-2 text-sm placeholder:text-[var(--ui-text-muted)] focus:outline-none"
                 />
@@ -291,7 +301,7 @@ export default function PlayerSearch() {
             {open && (
                 <div className="absolute top-full mt-2 right-0 w-full min-w-72 rounded-lg ui-input shadow-xl z-50 overflow-hidden">
                     {loading && (
-                        <div className="px-3 py-2 text-sm ui-text-secondary">Searching...</div>
+                        <div role="status" className="px-3 py-2 text-sm ui-text-secondary">Searching…</div>
                     )}
 
                     {!loading && error && (
@@ -299,8 +309,8 @@ export default function PlayerSearch() {
                     )}
 
                     {!loading && !error && results.length === 0 && (
-                        <div className="px-3 py-2 text-sm ui-text-secondary">
-                            No matches found in local player database.
+                        <div role="status" className="px-3 py-2 text-sm ui-text-secondary">
+                            No players found
                         </div>
                     )}
 
@@ -311,14 +321,16 @@ export default function PlayerSearch() {
                                     Multiple players can share the same base name. Select the exact profile.
                                 </div>
                             )}
-                            <div className="max-h-72 overflow-y-auto">
+                            <div id={LISTBOX_ID} role="listbox" aria-label="Players" className="max-h-72 overflow-y-auto">
                                 {results.map((result, index) => (
-                                    <button
-                                        key={`${result.membershipType}:${result.membershipId}`}
-                                        type="button"
+                                    <div
+                                        key={result.membershipId}
+                                        id={optionId(result)}
+                                        role="option"
+                                        aria-selected={selectedIndex === index}
                                         onClick={() => goToPlayer(result)}
                                         onMouseEnter={() => setSelectedIndex(index)}
-                                        className={`w-full text-left px-3 py-2 text-sm ui-list-item-hover ${selectedIndex === index
+                                        className={`cursor-pointer px-3 py-2 text-sm ui-list-item-hover ${selectedIndex === index
                                             ? 'ui-list-item-active'
                                             : ''
                                             }`}
@@ -331,7 +343,7 @@ export default function PlayerSearch() {
                                                 ? ` • ${result.secondaryDisplayName || result.baseName}`
                                                 : ''}
                                         </div>
-                                    </button>
+                                    </div>
                                 ))}
                             </div>
                         </>
@@ -352,6 +364,12 @@ export default function PlayerSearch() {
             )}
         </div>
     );
+}
+
+const LISTBOX_ID = 'player-search-results';
+
+function optionId(result: SearchResult): string {
+    return `player-search-option-${result.membershipId}`;
 }
 
 function getSearchBaseName(query: string): string {

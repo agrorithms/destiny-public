@@ -3,31 +3,32 @@
 Spec: [#309](https://github.com/agrorithms/destiny-public/issues/309). Builds on #308 (merged).
 
 ### Run state — #309
-Path full · UI yes · base main @ 9a4209f · models: defaults · pass: review (done)
+Path full · UI yes · base main @ 9a4209f · models: defaults · pass: fix (in progress)
 Suite: pass @ 8c24fcf (e2e 284, visual:check 86, no overflow) · Mutation: 99.3% overall (136/137) @ f98f166, stale: re-run at Finish
 Decisions:
 - Start (2026-12-24): branch, path and seams approved, with the decisions below.
 - After implement: a first search over 50 ms, when its part of the index isn't in the OS file cache, is accepted.
 - After implement: the name backfill script moves from the gitignored `scripts/cleanup/` to `scripts/`, tracked.
 - After implement: the prod order is fill, build, restart `web` at once, fill again.
+- Findings: fix O1 (90 a minute), C1, C2, C3, S1, S2, Q1 (partial index) and Q2. Q3, Q4 and the three existing bugs below become follow-ups. The `CLAUDE.md` wording is approved.
 Open findings:
-- O1 · middleware.ts · 30 searches a minute per address is easier to reach with the 150 ms delay; raise to 90? · open
-- C1 · search route · `limit=abc` now answers 500, was 200 with no results · open
-- C2 · search-mapping.ts · spaces around the last `#` count when the name itself has a `#` · open
-- C3 · player-search.ts · `Skate#99` cut to `#99` keeps rows until the server answers · open
-- S1 · player-search.test.ts · no test that a player with no Base Name ranks as a Bungie Name match · open
-- S2 · backfill-player-names.ts · bad `--limit` or `--concurrency` values fail quietly · open
-- Q1 · schema.ts · make `idx_players_search_platform_name` partial (not NULL)? 894,113 of 1,510,130 rows are NULL; 37.2 MB against 15.3 MB, same plan and speed on 3.51.2 · open
-- Q2 · search-mapping.ts `filterByPartialCode` · still compares with `toLowerCase`, not `toSearchKey` · open
-- Q3 · search route · returns `isExactFullMatch` and `isExactNameMatch`, which nothing reads · open
-- Q4 · the local and Bungie searches split `C#dev` differently, so Bungie is never asked · open
-- S6 · `CLAUDE.md` wording for the name-write rule · open
+- O1 · middleware.ts · 30 searches a minute per address is easier to reach with the 150 ms delay; raise to 90? · picked
+- C1 · search route · `limit=abc` now answers 500, was 200 with no results · picked
+- C2 · search-mapping.ts · spaces around the last `#` count when the name itself has a `#` · picked
+- C3 · player-search.ts · `Skate#99` cut to `#99` keeps rows until the server answers · picked
+- S1 · player-search.test.ts · no test that a player with no Base Name ranks as a Bungie Name match · picked
+- S2 · backfill-player-names.ts · bad `--limit` or `--concurrency` values fail quietly · picked
+- Q1 · schema.ts · make `idx_players_search_platform_name` partial (not NULL)? 894,113 of 1,510,130 rows are NULL; 37.2 MB against 15.3 MB, same plan and speed on 3.51.2 · picked
+- Q2 · search-mapping.ts `filterByPartialCode` · still compares with `toLowerCase`, not `toSearchKey` · picked
+- Q3 · search route · returns `isExactFullMatch` and `isExactNameMatch`, which nothing reads · follow-up
+- Q4 · the local and Bungie searches split `C#dev` differently, so Bungie is never asked · follow-up
+- S6 · `CLAUDE.md` wording for the name-write rule · approved as proposed, added at Finish
 - S3, S4, S5 · runbook and comment wording · safe polish, picked
 Follow-up candidates:
 - `scripts/discover.ts` always passes a null code, so a renamed player keeps the old one · existing bug
 - a session check on a requested player stores the Base Name as the Platform Name (`active-sessions.ts:162`) · existing bug
 - the scanner and bulk discovery use `code || null`, which would drop code `0000` · existing bug, no stored player has it
-Waiting on: which findings to fix, which candidates become follow-ups, and the `CLAUDE.md` wording
+Waiting on: nothing
 
 ## Decisions
 

@@ -36,6 +36,7 @@ const LISTBOX_ID = 'player-search-results';
 export default function PlayerSearch() {
     const router = useRouter();
     const containerRef = useRef<HTMLDivElement | null>(null);
+    const boxRef = useRef<HTMLInputElement | null>(null);
 
     const [query, setQuery] = useState('');
     const [search, setSearch] = useState<SearchState>(EMPTY_SEARCH);
@@ -50,6 +51,8 @@ export default function PlayerSearch() {
     const openPlayer = useCallback((row: SearchRow) => {
         setQuery('');
         update(() => EMPTY_SEARCH);
+        // A focused box would keep a phone's keyboard up over the player's page.
+        boxRef.current?.blur();
         router.push(`/player/${row.membershipType}/${row.membershipId}`);
     }, [router, update]);
 
@@ -129,6 +132,7 @@ export default function PlayerSearch() {
         <div ref={containerRef} onBlur={onBlur} className="relative w-full max-w-md">
             <form onSubmit={onSubmit} className="flex items-center gap-2">
                 <input
+                    ref={boxRef}
                     value={query}
                     onChange={(e) => {
                         setQuery(e.target.value);
@@ -186,7 +190,14 @@ export default function PlayerSearch() {
                                 Multiple players can share the same base name. Select the exact profile.
                             </div>
                         )}
-                        <div id={LISTBOX_ID} role="listbox" aria-label="Players" className="max-h-72 overflow-y-auto">
+                        {/* Browsers make a scrolling box a Tab stop unless told not to. */}
+                        <div
+                            id={LISTBOX_ID}
+                            role="listbox"
+                            aria-label="Players"
+                            tabIndex={-1}
+                            className="max-h-72 overflow-y-auto"
+                        >
                             {rows.map((row) => (
                                 <PlayerOption
                                     key={row.membershipId}
@@ -203,7 +214,7 @@ export default function PlayerSearch() {
                         <div
                             key={message.text}
                             className={`px-3 py-2 ${listed ? 'text-xs border-t ui-divider' : 'text-sm'} ${message.isError
-                                ? 'text-red-400'
+                                ? 'text-red-700 dark:text-red-400'
                                 : 'ui-text-secondary'}`}
                         >
                             {message.text}

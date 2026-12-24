@@ -70,6 +70,10 @@ Defaults:
 6. Proofs and docs
    - [x] deliberate breaks, `mutate:diff`
    - [x] `docs/e2e-coverage.md`
+7. Simplify
+   - [x] `search-mapping.ts` holds the row mapping, the two search minimums and Bungie's `hasMore`; the route, the browser client and the pure module use them
+   - [x] `PlayerSearch.tsx`: every state change goes through `update` or `submit`
+   - [x] spec helpers: `nextPaint`, one `release`
 
 ## Red runs and bite proofs
 

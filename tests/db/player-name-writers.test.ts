@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bulkUpsertPlayers, searchPlayersByName, upsertPlayer } from '@/lib/db/queries';
 import { prepareNameWrite } from '@/lib/db/search-names';
@@ -201,15 +199,12 @@ describe('the search columns', () => {
     });
 });
 
-/** scripts/cleanup/ is gitignored: the script is only on the machines it is used on, so not in CI. */
-const BACKFILL_SCRIPT = path.resolve(__dirname, '../../scripts/cleanup/backfill-player-names.ts');
-
 /** It only updates players who have no code yet, so it has no new player to store. */
-describe.skipIf(!fs.existsSync(BACKFILL_SCRIPT))('the player-name backfill script', () => {
+describe('the player-name backfill script', () => {
     async function runBackfill(userInfo: object): Promise<void> {
         stubBungie({ userInfo });
         const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-        await runScript(() => import(BACKFILL_SCRIPT));
+        await runScript(() => import('../../scripts/backfill-player-names'));
         await vi.waitFor(() => expect(exit).toHaveBeenCalled(), WAIT);
         expect(exit.mock.calls).toEqual([[0]]);
     }

@@ -3,19 +3,19 @@
 Spec: [#309](https://github.com/agrorithms/destiny-public/issues/309). Builds on #308 (merged).
 
 ### Run state — #309
-Path full · UI yes · base main @ 9a4209f · models: defaults · pass: implement (done), simplify next
+Path full · UI yes · base main @ 9a4209f · models: defaults · pass: simplify (in progress)
 Suite: not run · Mutation: 99.3% overall (136/137) @ f98f166
 Decisions:
 - Start (2026-12-24): branch, path and seams approved, with the decisions below.
+- After implement: a first search over 50 ms, when its part of the index isn't in the OS file cache, is accepted.
+- After implement: the name backfill script moves from the gitignored `scripts/cleanup/` to `scripts/`, tracked.
+- After implement: the prod order is fill, build, restart `web` at once, fill again.
 Open findings: none
 Follow-up candidates:
 - `scripts/discover.ts` always passes a null code, so a renamed player keeps the old one · existing bug
 - a session check on a requested player stores the Base Name as the Platform Name (`active-sessions.ts:162`) · existing bug
 - the scanner and bulk discovery use `code || null`, which would drop code `0000` · existing bug, no stored player has it
-Waiting on: three answers before the simplify pass
-1. A first search whose part of the index isn't in the OS file cache can exceed 50 ms (60 to 312 ms). Accept?
-2. The name backfill script is gitignored, so its change isn't in the PR and its tests skip in CI. Move it to `scripts/` and track it?
-3. The runbook fills before building, then restarts and fills again. The ticket says build, then fill. Accept?
+Waiting on: nothing
 
 ## Decisions
 
@@ -65,8 +65,8 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
 3. The other four writers, red then green
    - [x] `tests/db/player-name-writers.test.ts` (new)
    - [x] `src/lib/scanner/index.ts`, `src/lib/discovery/snowball-concurrent.ts`
-   - [x] `scripts/discover.ts`, `scripts/cleanup/backfill-player-names.ts` (gitignored: changed on this
-     machine only, and its three tests skip where the file is missing, CI included)
+   - [x] `scripts/discover.ts`, `scripts/backfill-player-names.ts` (moved from the gitignored
+     `scripts/cleanup/` after the pass, so git shows it as new; only its name write and imports changed)
 4. The fill, red then green
    - [x] `tests/scripts/backfill-search-names.test.ts` (new)
    - [x] `src/lib/db/search-names.ts`, `scripts/backfill-search-names.ts` (new), `package.json`
@@ -125,8 +125,8 @@ file evicted before each run:
 | `s`, limit 300 | | **312** |
 | `zzqqxx` | 1,253 | 4 |
 
-The next search of the same prefix is back to the table above. This is over the 50 ms rule, so it is a
-question for the user.
+The next search of the same prefix is back to the table above. This is over the 50 ms rule, and
+the user accepted it.
 
 Plans: every statement picks its rows from a covering index and reads only those, with the backup's own
 `sqlite_stat1`, with none, and after a fresh `ANALYZE` of the copy.

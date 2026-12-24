@@ -1020,8 +1020,9 @@ Don't run `ANALYZE` for this. The search uses its indexes with prod's old statis
 fresh ones.
 
 **Going back to the old version** needs nothing done to the database. It renames players without touching
-the new columns, so when going forward again, start from step 1. The same holds for any older copy of
-`scripts/cleanup/backfill-player-names.ts` (that directory is not in git): run the fill after using one.
+the new columns, so when going forward again, start from step 1. The name backfill is now
+`scripts/backfill-player-names.ts`. A machine may still have an older copy in `scripts/cleanup/`, which is
+not in git and doesn't write the new columns: delete it, or run the fill after using it.
 
 ### Measured
 

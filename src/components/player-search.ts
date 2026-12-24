@@ -1,4 +1,4 @@
-import { CODE_LENGTH, MIN_BUNGIE_BASE_NAME, MIN_SEARCH_TEXT, parseNameSearch, parseQuery, toSearchKey, type SearchRow } from '../lib/bungie/search-mapping';
+import { CODE_LENGTH, MIN_BUNGIE_BASE_NAME, MIN_SEARCH_TEXT, isSameNameAndCode, parseNameSearch, parseQuery, toSearchKey, type SearchRow } from '../lib/bungie/search-mapping';
 
 /**
  * What the player search shows and does (#308), with no React in it: the list, the messages and
@@ -221,15 +221,19 @@ function withListedHighlight(state: SearchState): SearchState {
     return listed ? state : { ...state, highlightedId: null };
 }
 
-/** The whole `Name#Code`, ignoring case. A player with no code has no Bungie Name to match. */
+/** The whole `Name#Code`, compared as the search compares names. A player with no code has no Bungie Name to match. */
 function isExactMatch(row: SearchRow, text: string): boolean {
     return row.displayName !== row.baseName
-        && toSearchKey(row.displayName) === toSearchKey(text);
+        && isSameNameAndCode(row.displayName, text);
 }
 
-/** As the local search matches (`searchPlayersByName`), so no row stays only to go with its answer. */
+/**
+ * Whether the local search would find this player for `text`. The same rules as the server's
+ * `searchPlayersByName`: a row kept against them would vanish as soon as the server answers.
+ */
 function matchesText(row: SearchRow, text: string): boolean {
     const { name, code } = parseNameSearch(text);
+    if (!name) return false;
     if (code && !/#(\d{4})$/.exec(row.displayName)?.[1].startsWith(code)) return false;
     const names = code ? [row.baseName] : [row.baseName, row.secondaryDisplayName];
     return names.some((candidate) => toSearchKey(candidate).startsWith(name));

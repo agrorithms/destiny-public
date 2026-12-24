@@ -64,11 +64,20 @@ export interface NameSearch {
     code: string | null;
 }
 
-/** What the local search looks for. Text after a `#` that is no code belongs to the name: `C#dev`. */
+/**
+ * What the local search looks for. Text after a `#` that is no code belongs to the name: `C#dev`.
+ * Spaces around the `#` of a code don't count, even when the name has a `#` of its own.
+ */
 export function parseNameSearch(query: string): NameSearch {
     const { text } = parseQuery(query);
-    const [, name, digits] = /(.*)#(\d*)$/.exec(text) ?? [null, text, ''];
+    const [, name, digits] = /(.*)#\s*(\d*)$/.exec(text) ?? [null, text, ''];
     return { name: toSearchKey(name), code: digits || null };
+}
+
+/** Whether two texts name the same player: the same name, compared as the search does, and the same code. */
+export function isSameNameAndCode(a: string, b: string): boolean {
+    const [first, second] = [parseNameSearch(a), parseNameSearch(b)];
+    return first.name === second.name && first.code === second.code;
 }
 
 /** A player as the search box lists them, whichever search found them. */
@@ -205,11 +214,11 @@ export function mapExactSearchResponseToPlayers(
 export function filterByPartialCode(players: PlayerInfo[], parsed: ParsedSearchQuery): PlayerInfo[] {
     if (!parsed.partialCode) return players;
 
-    const lowerBaseName = parsed.baseName.toLowerCase();
+    const typedName = toSearchKey(parsed.baseName);
     return players.filter((player) => {
-        const playerName = (player.bungieGlobalDisplayName || player.displayName || '').toLowerCase();
+        const playerName = toSearchKey(player.bungieGlobalDisplayName || player.displayName || '');
         const playerCode = player.bungieGlobalDisplayNameCode;
-        if (playerName !== lowerBaseName || playerCode === undefined) return false;
+        if (playerName !== typedName || playerCode === undefined) return false;
 
         return String(playerCode).padStart(4, '0').startsWith(parsed.partialCode as string);
     });

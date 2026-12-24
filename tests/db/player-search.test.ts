@@ -109,6 +109,18 @@ describe('the order', () => {
         expect(found('sky')).toEqual(['new', 'middle', 'old', 'never']);
     });
 
+    // Their Platform Name is the name they are known by, so it ranks as a Bungie Name.
+    it.each([
+        ['exact', 'Sky'],
+        ['longer', 'Skylark'],
+    ])('puts a player with no Base Name before one seen later who matches only by Platform Name: %s names', (_, platform) => {
+        store(
+            { id: 'platform only', base: 'other', platform, seen: 1 },
+            { id: 'no base', platform, seen: 9 },
+        );
+        expect(found('sky')).toEqual(['no base', 'platform only']);
+    });
+
     it('keeps the best of more matches than the limit, not the first stored', () => {
         const longer = Array.from({ length: 30 }, (_, i) => ({ id: `l${i}`, base: `Sky${i}`, seen: 100 - i }));
         const shared = Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, base: 'Sky', code: 1000 + i, seen: 100 - i }));

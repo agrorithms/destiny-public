@@ -13,6 +13,8 @@
  *   npx tsx scripts/backfill-player-names.ts --dry-run
  *   npx tsx scripts/backfill-player-names.ts --limit 500
  *   npx tsx scripts/backfill-player-names.ts --concurrency 10
+ *
+ * Without --limit it does every candidate. A value that is no positive number counts as not given.
  */
 
 import path from 'path';
@@ -27,20 +29,12 @@ import { prepareNameWrite } from '../src/lib/db/search-names';
 import { getBungieClient, BungieAPIError } from '../src/lib/bungie/client';
 import { processWithConcurrency } from '../src/lib/utils/concurrent';
 import type { BungieClient } from '../src/lib/bungie/client';
+import { arg, parsePositiveInt } from './lib/args';
 
 // ---- CLI args ----
-const args = process.argv.slice(2);
-const DRY_RUN = args.includes('--dry-run');
-const LIMIT = (() => {
-    const idx = args.indexOf('--limit');
-    if (idx !== -1 && args[idx + 1]) return parseInt(args[idx + 1], 10);
-    return Infinity;
-})();
-const CONCURRENCY = (() => {
-    const idx = args.indexOf('--concurrency');
-    if (idx !== -1 && args[idx + 1]) return parseInt(args[idx + 1], 10);
-    return 10;
-})();
+const DRY_RUN = process.argv.includes('--dry-run');
+const LIMIT = parsePositiveInt(arg('--limit'), Infinity);
+const CONCURRENCY = parsePositiveInt(arg('--concurrency'), 10);
 
 // Bungie ErrorCode 5 = SystemDisabled (maintenance window).
 const BUNGIE_MAINTENANCE_CODE = 5;

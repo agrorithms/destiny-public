@@ -1,8 +1,5 @@
-import type Database from 'better-sqlite3';
-import { toSearchKey } from '../bungie/search-mapping';
-
 /**
- * The two `players` columns the local search reads (#309), and the only code that writes them:
+ * Keeps the two `players` columns the local search reads (#309). No other code writes them:
  *
  *   search_name           the Base Name's search key, or the Platform Name's if there is no Base Name
  *   search_platform_name  the Platform Name's search key, only when it differs from search_name
@@ -10,6 +7,10 @@ import { toSearchKey } from '../bungie/search-mapping';
  * The keys are made in JavaScript, never by an SQL function or a trigger, because the SQLite CLI
  * and one-off scripts write to this database too.
  */
+import type Database from 'better-sqlite3';
+import { toSearchKey } from '../bungie/search-mapping';
+
+/** A player's names and search columns, as they are stored. */
 interface NamedRow {
     rowid: number;
     displayName: string | null;

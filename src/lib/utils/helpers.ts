@@ -93,3 +93,8 @@ export function formatRelativeTime(unixSeconds: number, nowMs: number = Date.now
     if (minutes > 0) return `${minutes}m ago`;
     return 'just now';
 }
+
+/** One run's page on raid.report. */
+export function raidReportRunUrl(instanceId: string): string {
+    return `https://raid.report/pgcr/${instanceId}`;
+}

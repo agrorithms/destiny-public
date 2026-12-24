@@ -1,7 +1,7 @@
 'use client';
 
 import { useId } from 'react';
-import { formatRunDuration } from '@/lib/utils/helpers';
+import { formatRunDuration, raidReportRunUrl } from '@/lib/utils/helpers';
 
 /** Which number the right-hand column shows: a Full Clears count, or a Clear Time. */
 export type LeaderboardMetric = 'completions' | 'clearTime';
@@ -58,7 +58,7 @@ function ClearTimeLink({ entry }: { entry: LeaderboardEntry }) {
     return (
         <>
             <a
-                href={`https://raid.report/pgcr/${entry.instanceId}`}
+                href={raidReportRunUrl(entry.instanceId!)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-describedby={tooltipId}

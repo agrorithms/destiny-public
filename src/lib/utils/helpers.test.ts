@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRelativeTime, formatRunDuration } from './helpers';
+import { formatRelativeTime, formatRunDuration, raidReportRunUrl } from './helpers';
 
 /**
  * The one run-duration formatter (#109).
@@ -79,5 +79,11 @@ describe('formatting how long ago something was', () => {
         expect(secondsAgo(86_399)).toBe('23h 59m ago');
         expect(secondsAgo(86_400)).toBe('1d 0h ago');
         expect(secondsAgo(3 * 86_400 + 4 * 3600)).toBe('3d 4h ago');
+    });
+});
+
+describe("a run's raid.report link", () => {
+    it('opens the run by its instance id', () => {
+        expect(raidReportRunUrl('17091392013')).toBe('https://raid.report/pgcr/17091392013');
     });
 });

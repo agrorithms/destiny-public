@@ -1,0 +1,252 @@
+import { describe, expect, it } from 'vitest';
+import {
+    EMPTY_SEARCH,
+    answered,
+    askedBungie,
+    dismissed,
+    focused,
+    left,
+    moved,
+    shouldAskBungie,
+    toRow,
+    typed,
+    viewSearch,
+    type SearchOutcome,
+    type SearchRow,
+    type SearchState,
+} from './player-search';
+
+/**
+ * The player search's rules (#308). The state is only ever built the way the component builds
+ * it: text typed, answers arriving, keys pressed. What the page does with them is
+ * e2e/player-search.spec.ts's.
+ */
+function player(membershipId: string, bungieName: string, platformName = bungieName.split('#')[0]): SearchRow {
+    return {
+        membershipId,
+        membershipType: 3,
+        displayName: bungieName,
+        baseName: bungieName.split('#')[0],
+        secondaryDisplayName: platformName,
+    };
+}
+
+const type = (text: string, from: SearchState = EMPTY_SEARCH) => typed(from, text);
+
+const local = (state: SearchState, rows: SearchRow[], more: Partial<SearchOutcome> = {}) =>
+    answered(state, 'local', { text: state.text, rows, ...more });
+
+const bungie = (state: SearchState, rows: SearchRow[], more: Partial<SearchOutcome> = {}) =>
+    answered(askedBungie(state), 'bungie', { text: state.text, rows, ...more });
+
+const listed = (state: SearchState) => viewSearch(state).rows.map((row) => row.displayName);
+
+const sky1 = player('1', 'Sky#1111');
+const sky2 = player('2', 'Sky#2222');
+const sky3 = player('3', 'Sky#3333');
+const skylark = player('4', 'Skylark#4444');
+
+describe('the list', () => {
+    it('puts local results first, in the order the server sent them, then Bungie-only players', () => {
+        const state = bungie(local(type('Sky'), [sky2, skylark, sky1]), [sky3]);
+        expect(listed(state)).toEqual(['Sky#2222', 'Skylark#4444', 'Sky#1111', 'Sky#3333']);
+    });
+
+    it('keeps that order when Bungie answers first', () => {
+        const state = local(bungie(type('Sky'), [sky3]), [sky2, sky1]);
+        expect(listed(state)).toEqual(['Sky#2222', 'Sky#1111', 'Sky#3333']);
+    });
+
+    it('lists a player both searches found once, where the local search put them', () => {
+        const state = bungie(local(type('Sky'), [sky1, sky2]), [sky2, sky3, sky1]);
+        expect(listed(state)).toEqual(['Sky#1111', 'Sky#2222', 'Sky#3333']);
+    });
+
+    it('puts an exact Bungie Name match on top, whichever search found it and whatever its case', () => {
+        expect(listed(local(type('sky#1111'), [skylark, sky1]))[0]).toBe('Sky#1111');
+        // Two memberships can hold one Bungie Name: the Tracker's is listed first.
+        const namesake = player('9', 'SKY#1111');
+        expect(listed(bungie(local(type('sky#1111'), [sky1]), [namesake]))).toEqual(['Sky#1111', 'SKY#1111']);
+        expect(listed(bungie(local(type('Sky#3333'), []), [sky3]))).toEqual(['Sky#3333']);
+    });
+
+    it('does not take a player with no code for an exact Bungie Name match', () => {
+        const codeless = player('8', 'Sky');
+        expect(listed(local(type('Sky'), [sky1, codeless]))).toEqual(['Sky#1111', 'Sky']);
+    });
+
+    it('matches a Bungie Name whose Base Name has a # of its own', () => {
+        const odd = { ...player('7', 'x'), displayName: 'A # B#1234', baseName: 'A # B', secondaryDisplayName: 'odd' };
+        expect(listed(local(type('A # B#1234'), [sky1, odd]))[0]).toBe('A # B#1234');
+    });
+
+    it('ignores an answer for other text', () => {
+        const state = type('Skylark', type('Sky'));
+        const late = answered(answered(state, 'local', { text: 'Sky', rows: [skylark] }), 'bungie', { text: 'Sky', rows: [sky1] });
+        expect(listed(late)).toEqual([]);
+        expect(late).toEqual(state);
+    });
+
+    it('is empty and closed for fewer than two characters', () => {
+        const state = type('S', local(type('Sk'), [sky1]));
+        expect(viewSearch(state)).toMatchObject({ open: false, rows: [] });
+        expect(viewSearch(type('Sk')).open).toBe(true);
+    });
+
+    describe('when a code is typed', () => {
+        it('leaves out the local results with another code', () => {
+            expect(listed(local(type('Sky#9999'), [sky1, sky2]))).toEqual([]);
+            expect(listed(local(type('Sky#2'), [sky1, sky2]))).toEqual(['Sky#2222']);
+            expect(listed(local(type('Sky#22222'), [sky1, sky2]))).toEqual([]);
+        });
+
+        it('matches it from the front of the four digits', () => {
+            const low = player('5', 'Sky#0007');
+            expect(listed(local(type('Sky#00'), [low, sky1]))).toEqual(['Sky#0007']);
+            expect(listed(local(type('Sky#7'), [low]))).toEqual([]);
+        });
+
+        it('leaves out a player with no code', () => {
+            expect(listed(local(type('Sky#1'), [player('8', 'Sky'), sky1]))).toEqual(['Sky#1111']);
+        });
+
+        it('does not count a # with nothing, or no digits, after it', () => {
+            expect(listed(local(type('Sky#'), [sky1, sky2]))).toEqual(['Sky#1111', 'Sky#2222']);
+            expect(listed(local(type('Sky#x1'), [sky1]))).toEqual(['Sky#1111']);
+        });
+    });
+
+    describe('while the local search is running', () => {
+        const settled = bungie(local(type('Sky'), [sky1, skylark]), [sky3]);
+
+        it('keeps only the previous rows that still match', () => {
+            expect(listed(type('Skyl', settled))).toEqual(['Skylark#4444']);
+            expect(listed(type('skyLARKS', settled))).toEqual([]);
+        });
+
+        it('keeps a row whose Platform Name matches, and one matched in the middle', () => {
+            const steam = player('6', 'Other#6666', 'Skyward');
+            const state = local(type('Sky'), [sky1, steam]);
+            expect(listed(type('Skyw', state))).toEqual(['Other#6666']);
+            expect(listed(type('kyl', settled))).toEqual(['Skylark#4444']);
+        });
+
+        it('narrows by a typed code too', () => {
+            expect(listed(type('Sky#3', settled))).toEqual(['Sky#3333']);
+        });
+
+        it('adds what Bungie finds below them', () => {
+            const next = type('Sky#', settled);
+            expect(listed(bungie(next, [sky2]))).toEqual(['Sky#1111', 'Skylark#4444', 'Sky#3333', 'Sky#2222']);
+        });
+
+        it('replaces them all when the local search answers', () => {
+            const next = type('Sky#', settled);
+            expect(listed(local(next, [sky2]))).toEqual(['Sky#2222']);
+            expect(listed(local(next, [], { error: 'Search failed (500)' }))).toEqual([]);
+        });
+
+        it('keeps the answers when only a space is added', () => {
+            expect(type('Sky ', settled)).toEqual(settled);
+        });
+    });
+});
+
+describe('asking Bungie', () => {
+    it('needs a Base Name of three characters', () => {
+        expect(shouldAskBungie(type('Sk'))).toBe(false);
+        expect(shouldAskBungie(type('Sk#1234'))).toBe(false);
+        expect(shouldAskBungie(type('Sky'))).toBe(true);
+    });
+
+    it('is skipped for an exact local match for the current text, and only for that', () => {
+        const exact = local(type('Sky#1111'), [sky1]);
+        expect(shouldAskBungie(exact)).toBe(false);
+        // The row is still on screen, but it was found for other text.
+        expect(shouldAskBungie(type('Sky#111', exact))).toBe(true);
+        expect(shouldAskBungie(type('sky#1111', type('Sky#111', exact)))).toBe(true);
+        expect(shouldAskBungie(local(type('Sky'), [sky1]))).toBe(true);
+    });
+});
+
+describe('the highlight', () => {
+    const three = local(type('Sky'), [sky1, sky2, skylark]);
+
+    it('starts on nobody', () => {
+        expect(viewSearch(three).highlightedId).toBeNull();
+    });
+
+    it('moves down and up through the rows and round the ends', () => {
+        const down = [three];
+        for (let i = 0; i < 4; i++) down.push(moved(down[i], 1));
+        expect(down.map((state) => viewSearch(state).highlightedId)).toEqual([null, '1', '2', '4', '1']);
+        const up = [three];
+        for (let i = 0; i < 4; i++) up.push(moved(up[i], -1));
+        expect(up.map((state) => viewSearch(state).highlightedId)).toEqual([null, '4', '2', '1', '4']);
+    });
+
+    it('stays on the same player when rows arrive around them', () => {
+        const state = moved(bungie(type('Sky'), [sky3]), 1);
+        expect(viewSearch(local(state, [sky1, sky3])).highlightedId).toBe('3');
+    });
+
+    it('is dropped when that player leaves the list, and does not come back with them', () => {
+        const gone = type('Skylark', moved(three, 1));
+        expect(viewSearch(gone).highlightedId).toBeNull();
+        expect(viewSearch(local(type('Sky', gone), [sky1])).highlightedId).toBeNull();
+        expect(viewSearch(local(moved(three, 1), [sky2])).highlightedId).toBeNull();
+    });
+
+    it('stays on a player who still matches the new text', () => {
+        expect(viewSearch(type('Skyl', moved(three, -1))).highlightedId).toBe('4');
+    });
+
+    it('has nowhere to go in an empty list', () => {
+        const empty = local(type('Sky'), []);
+        expect(viewSearch(moved(empty, 1)).highlightedId).toBeNull();
+        expect(viewSearch(moved(empty, -1)).highlightedId).toBeNull();
+    });
+});
+
+describe('closing the list', () => {
+    const settled = moved(local(type('Sky'), [sky1, sky2]), 1);
+    const isOpen = (state: SearchState) => viewSearch(state).open;
+
+    it('stays closed after Escape when an answer arrives or the box is focused', () => {
+        const closed = dismissed(settled);
+        expect(isOpen(settled)).toBe(true);
+        expect(isOpen(closed)).toBe(false);
+        expect(isOpen(bungie(closed, [sky3]))).toBe(false);
+        expect(isOpen(focused(closed))).toBe(false);
+    });
+
+    it('opens again after Escape on the down arrow, with nobody highlighted, or on typing', () => {
+        const closed = dismissed(settled);
+        expect(viewSearch(moved(closed, 1))).toMatchObject({ open: true, highlightedId: null });
+        expect(viewSearch(moved(moved(closed, 1), 1)).highlightedId).toBe('1');
+        expect(moved(closed, -1)).toEqual(closed);
+        expect(isOpen(type('Skyl', closed))).toBe(true);
+        expect(isOpen(type('Sky ', closed))).toBe(true);
+    });
+
+    it('opens again when the visitor comes back to the box, unless they pressed Escape first', () => {
+        expect(viewSearch(left(settled))).toMatchObject({ open: false, highlightedId: null });
+        expect(isOpen(focused(left(settled)))).toBe(true);
+        expect(isOpen(focused(left(dismissed(settled))))).toBe(false);
+        expect(isOpen(bungie(left(settled), [sky3]))).toBe(false);
+    });
+});
+
+describe('a player Bungie found', () => {
+    it('is named by Name#Code, with the Platform Name beside it', () => {
+        expect(toRow({ membershipId: '1', membershipType: 2, displayName: 'psn', bungieGlobalDisplayName: 'Sky', bungieGlobalDisplayNameCode: 7 }))
+            .toEqual({ membershipId: '1', membershipType: 2, displayName: 'Sky#0007', baseName: 'Sky', secondaryDisplayName: 'psn' });
+    });
+
+    it('falls back to the Platform Name, then the id', () => {
+        expect(toRow({ membershipId: '1', membershipType: 2, displayName: 'psn' }))
+            .toMatchObject({ displayName: 'psn', baseName: 'psn', secondaryDisplayName: 'psn' });
+        expect(toRow({ membershipId: '1', membershipType: 2, displayName: '' }))
+            .toMatchObject({ displayName: '1', baseName: '1', secondaryDisplayName: '1' });
+    });
+});

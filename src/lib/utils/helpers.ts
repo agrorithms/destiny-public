@@ -84,5 +84,12 @@ export function formatRunDuration(
  * A time in the future also reads `just now`: a stored end time can be a little ahead of the clock.
  */
 export function formatRelativeTime(unixSeconds: number, nowMs: number = Date.now()): string {
-    return `${unixSeconds} ${nowMs}`;
+    const minutes = Math.floor((nowMs / 1000 - unixSeconds) / 60);
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+
+    if (days > 0) return `${days}d ${hours % 24}h ago`;
+    if (hours > 0) return `${hours}h ${minutes % 60}m ago`;
+    if (minutes > 0) return `${minutes}m ago`;
+    return 'just now';
 }

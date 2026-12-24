@@ -4,13 +4,14 @@ Spec: [#309](https://github.com/agrorithms/destiny-public/issues/309). Builds on
 
 ### Run state — #309
 Path full · UI yes · base main @ 9a4209f · models: defaults · pass: finish (in progress)
-Suite: pass @ 7d5ca09 (e2e 284, visual:check 86, no overflow) · Mutation: 97.5% overall (154/158) @ 768bad8
+Suite: pass @ e841362 (e2e 284, visual:check 86, no overflow) · Mutation: re-run in progress
 Decisions:
 - Start (2026-12-24): branch, path and seams approved, with the decisions below.
 - After implement: a first search over 50 ms, when its part of the index isn't in the OS file cache, is accepted.
 - After implement: the name backfill script moves from the gitignored `scripts/cleanup/` to `scripts/`, tracked.
 - After implement: the prod order is fill, build, restart `web` at once, fill again.
 - Findings: fix O1 (90 a minute), C1, C2, C3, S1, S2, Q1 (partial index) and Q2. Q3, Q4 and the three existing bugs below become follow-ups. The `CLAUDE.md` wording is approved.
+- Finish: a bad `--limit` is refused (C4), one redundant fallback goes, three `Stryker disable` comments are approved. Follow-ups filed: #316 to #320. Push and PR approved, if everything passes.
 Open findings:
 - O1 · middleware.ts · 30 searches a minute per address is easier to reach with the 150 ms delay; raise to 90? · fixed
 - C1 · search route · `limit=abc` now answers 500, was 200 with no results · fixed
@@ -22,16 +23,13 @@ Open findings:
 - Q2 · search-mapping.ts `filterByPartialCode` · still compares with `toLowerCase`, not `toSearchKey` · fixed
 - Q3 · search route · returns `isExactFullMatch` and `isExactNameMatch`, which nothing reads · follow-up
 - Q4 · the local and Bungie searches split `C#dev` differently, so Bungie is never asked · follow-up
-- S6 · `CLAUDE.md` wording for the name-write rule · approved as proposed, added at Finish
+- S6 · `CLAUDE.md` wording for the name-write rule · added as approved
 - S3, S4, S5 · runbook and comment wording · safe polish, fixed
-- C4 · backfill-player-names.ts · a bad `--limit` now processes every candidate, with no message · open
+- C4 · backfill-player-names.ts · a bad `--limit` now processes every candidate, with no message · fixed
 - S7 · the partial index isn't applied where an earlier commit of this branch already made the full one · checked: the local Tracker has neither, no action
 - S8 · tests/README.md · the new middleware test wasn't in the layout · fixed
-Follow-up candidates:
-- `scripts/discover.ts` always passes a null code, so a renamed player keeps the old one · existing bug
-- a session check on a requested player stores the Base Name as the Platform Name (`active-sessions.ts:162`) · existing bug
-- the scanner and bulk discovery use `code || null`, which would drop code `0000` · existing bug, no stored player has it
-Waiting on: Finish — C4, the four mutants, the five follow-ups, push and PR
+Follow-ups filed: #316 (Q4), #317 (Q3), #318 (discover code), #319 (Platform Name overwritten), #320 (code `0000`)
+Waiting on: nothing
 
 ## Decisions
 

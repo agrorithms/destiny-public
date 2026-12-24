@@ -14,7 +14,8 @@
  *   npx tsx scripts/backfill-player-names.ts --limit 500
  *   npx tsx scripts/backfill-player-names.ts --concurrency 10
  *
- * Without --limit it does every candidate. A value that is no positive number counts as not given.
+ * Without --limit it does every candidate. With one that is no positive whole number it stops before it
+ * asks Bungie or writes anything. A --concurrency that is no positive number means the default, 10.
  */
 
 import path from 'path';
@@ -33,7 +34,9 @@ import { arg, parsePositiveInt } from './lib/args';
 
 // ---- CLI args ----
 const DRY_RUN = process.argv.includes('--dry-run');
-const LIMIT = parsePositiveInt(arg('--limit'), Infinity);
+const LIMIT_GIVEN = process.argv.includes('--limit');
+const LIMIT_TEXT = arg('--limit') ?? '';
+const LIMIT = LIMIT_GIVEN ? Number(LIMIT_TEXT) : Infinity;
 const CONCURRENCY = parsePositiveInt(arg('--concurrency'), 10);
 
 // Bungie ErrorCode 5 = SystemDisabled (maintenance window).
@@ -167,6 +170,12 @@ async function preflight(client: BungieClient): Promise<void> {
 }
 
 async function main() {
+    // Not the default instead: a typing mistake would turn a small trial into a run over everybody.
+    if (LIMIT_GIVEN && !(/^\d+$/.test(LIMIT_TEXT) && LIMIT > 0)) {
+        console.error(`--limit needs a positive whole number, got "${LIMIT_TEXT}". Nothing was changed.`);
+        return process.exit(1);
+    }
+
     console.log('='.repeat(60));
     console.log('Player Name Backfill Script');
     if (DRY_RUN) console.log('MODE: DRY RUN — no writes will be made');

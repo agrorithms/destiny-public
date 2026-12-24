@@ -3,14 +3,18 @@
 Spec: [#309](https://github.com/agrorithms/destiny-public/issues/309). Builds on #308 (merged).
 
 ### Run state — #309
-Path full · UI yes · base main @ 9a4209f · models: defaults · pass: simplify (in progress)
-Suite: not run · Mutation: 99.3% overall (136/137) @ f98f166
+Path full · UI yes · base main @ 9a4209f · models: defaults · pass: review (in progress)
+Suite: pass @ 8c24fcf (e2e 284, visual:check 86, no overflow) · Mutation: 99.3% overall (136/137) @ f98f166, stale: re-run at Finish
 Decisions:
 - Start (2026-12-24): branch, path and seams approved, with the decisions below.
 - After implement: a first search over 50 ms, when its part of the index isn't in the OS file cache, is accepted.
 - After implement: the name backfill script moves from the gitignored `scripts/cleanup/` to `scripts/`, tracked.
 - After implement: the prod order is fill, build, restart `web` at once, fill again.
-Open findings: none
+Open findings:
+- Q1 · schema.ts · leave NULL rows out of `idx_players_search_platform_name` (a partial index)? · open
+- Q2 · search-mapping.ts `filterByPartialCode` · still compares with `toLowerCase`, not `toSearchKey` · open
+- Q3 · search route · returns `isExactFullMatch` and `isExactNameMatch`, which nothing reads · open
+- Q4 · the local and Bungie searches split `C#dev` differently, so Bungie is never asked · open
 Follow-up candidates:
 - `scripts/discover.ts` always passes a null code, so a renamed player keeps the old one · existing bug
 - a session check on a requested player stores the Base Name as the Platform Name (`active-sessions.ts:162`) · existing bug

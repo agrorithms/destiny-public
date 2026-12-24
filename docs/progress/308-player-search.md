@@ -63,11 +63,11 @@ Defaults:
    - [x] `src/components/player-search.test.ts` (new)
    - [x] `src/components/player-search.ts` (new)
 5. Behaviour specs, red then green
-   - [ ] `e2e/player-search.spec.ts`
-   - [ ] `src/components/PlayerSearch.tsx`: rewrite over the pure module
+   - [x] `e2e/player-search.spec.ts`
+   - [x] `src/components/PlayerSearch.tsx`: rewrite over the pure module
 6. Proofs and docs
-   - [ ] deliberate breaks, `mutate:diff`
-   - [ ] `docs/e2e-coverage.md`
+   - [x] deliberate breaks, `mutate:diff`
+   - [x] `docs/e2e-coverage.md`
 
 ## Red runs and bite proofs
 
@@ -81,7 +81,7 @@ Red runs:
 | Pure module: list, highlight, closing | 27 of 31 (typed stub) | `6355649` |
 | Pure module: Enter | 11 of 19 | `7c885cb` |
 | Pure module: messages | 11 of 15 | `e0c64d9` |
-| Behaviour specs (Playwright) | 20 of 22, against the old component with the roles added | the red commit after `1c660d4` |
+| Behaviour specs (Playwright) | 20 of 22, against the old component with the roles added | `8254a4f` |
 
 What the behaviour specs showed on the old component:
 
@@ -95,6 +95,24 @@ What the behaviour specs showed on the old component:
 - Early Enter and early Search button on a full Bungie Name: opened nobody.
 - First row highlighted by itself. List reopened after Escape. Box not cleared after opening.
 
-Red for a reason other than the one the spec is about, or green, so each needs a break: local answering
+Red for a reason other than the one the spec is about, or green, so each needed a break: local answering
 first; `Name #1234` (fixed by the earlier parser commit); one search failing; an Enter cancelled by typing,
 Escape, clicking elsewhere and tabbing out; scrolling to the highlight; the phone layout.
+
+Breaks, two builds, all reverted: every spec above failed on its own break. The table is in
+`docs/e2e-coverage.md` (2026-12-24). At `3579847` on a fresh build: 24 of 24 specs, twice each.
+
+Mutation at `3579847`, full run with `--typecheck`: 100% (220 of 220 scored; 94 compile errors, 5
+static). The first run had 15 survivors; one kill loop. No disable comments.
+
+## Local check steps (for the PR)
+
+1. `npm run dev`, open http://localhost:3000. Type part of a Tracked Player's name: rows appear, none
+   highlighted. Finish the name: rows that don't match go at once.
+2. Type a shared name and press Enter: nothing opens. Type a full `Name #1234` and press Enter at once:
+   that player opens and the box clears.
+3. Escape closes the list and it stays closed; the down arrow reopens it.
+4. Bungie's half can't be tried on localhost: Bungie refuses the public key there, so the list ends with
+   "Bungie request failed." After deploying, on prod: type part of a Tracked Player's name and wait about
+   3 seconds (the player must stay listed), then the whole Base Name of somebody untracked (they appear
+   below the tracked rows).

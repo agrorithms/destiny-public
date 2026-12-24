@@ -46,6 +46,7 @@ Playwright flows:
 - The `/activity` Scope links — All / Fresh / Full Clears each setting `?scope=` (left out for All) and redrawing the total line, each link's tooltip and the intro following the scope, the scope surviving a range switch, a reload and a raid pick, picked raids surviving a scope switch, an unreadable or repeated scope read as All Attempts with no redirect, the default raids following the scope, a raid estimated under All with no estimate under Full Clears and the note naming it, the links with JavaScript off, and both rows of links at phone width
 - The `/activity` Raid Stats tab — the Raids in Progress | Raid Stats strip with `?view=stats` held across a reload and an unreadable or repeated view showing the chart, the range and scope links keeping the tab, the raids dropped on a tab switch and a stats link with raids redirected clean (also with JavaScript off), a scope switch moving KDA and Classes and leaving Clear Time alone, the too-few card, the 30-day line replacing the scope links under every scope with the chart tab keeping the scope, maintenance on a cold 24-hour stats tab through `withDbQuiesced` (first in its file, and it says so if not), a warm tab with JavaScript off in the first HTML with no skeleton, at 7 days and at 30 days with its Full Clears only line, and the strip and a card at 360px, with the empty state proven in Vitest only
 - The site-wide maintenance banner at phone width — during a Maintenance Pause the Bungie message, with `/active-sessions` showing its own maintenance message and no fireteams, and the fireteams listed again on the first fetch after it ends; during a Downtime Cleanup the Tracker's own message, with no mention of Bungie
+- The nav's player search — a Tracked Player found by the start of their name whichever search answers first, only players matching the finished text listed in both response orders, rows that no longer match gone before either search answers, an exact match for earlier text not stopping the next from asking Bungie, the "More players on Bungie" line, "No players found" only once both searches have finished, one search failing with the other still usable, Enter and the Search button opening only a clear match (never one from the previous list, nobody for a shared Base Name, `Name #1234` read as `Name#1234`), an Enter pressed early opening the player once found and cancelled by typing, Escape, clicking elsewhere or tabbing out, no automatic highlight and a highlight kept on its player as results arrive, the list closed after Escape until the down arrow or typing, the box cleared on opening a player, the combobox, option and status roles with the active descendant, the highlighted row scrolled into view, and the list at phone width with the longest names
 - The profile page's poll request — a raiding player's id and type posted to `profile-viewed` with no other field than the `poll`/`history` flags, the viewed player's history crawl queued in the same single request (and `poll:false` alone for a player with no raid and no session, `history:false` for an account-wide-private player, nothing at all for one with nothing stored), a private player found through a teammate also naming that teammate (polled, never crawled), a stored session with no live activity still asking, a 429 or a lost request leaving the card as it was, and a viewed raiding player with no row listed on `/active-sessions` after one poll cycle (run in the test process against the fixture Tracker)
 
 Caveats:
@@ -190,7 +191,7 @@ spelled out in the `seedFireteams` docblock in `e2e/support/seed-world.ts`.
 - **One fixture player namespace per spec file *that seeds*.** Specs which seed
   active sessions own a numeric prefix (`81` = active-sessions-cap, `82` =
   player-names, `83` = profile-live-card (was client-write-verify), `84` = profile-roster-names
-  (was client-write-resolve), `85` = players-api-guard (was client-write-guard), `86` = active-sessions-order, `87` = active-sessions-list, `88` = active-sessions-expand, `89` = active-sessions-collapse, `90` = active-sessions-copy, `91` = active-sessions-size, `93` = maintenance-banner; `92` is the seed world's own activity runs, for `/activity`) applied to both membership ids and display names, so no two specs
+  (was client-write-resolve), `85` = players-api-guard (was client-write-guard), `86` = active-sessions-order, `87` = active-sessions-list, `88` = active-sessions-expand, `89` = active-sessions-collapse, `90` = active-sessions-copy, `91` = active-sessions-size, `93` = maintenance-banner, `94` = player-search (players only, no sessions); `92` is the seed world's own activity runs, for `/activity`) applied to both membership ids and display names, so no two specs
   can collide on the `active_sessions` primary key or produce two players with the
   same rendered `Name#Code`. Read-only specs (`leaderboard`, `theme`) share the
   static world deliberately — there is nothing to collide on, and duplicating the
@@ -3352,3 +3353,43 @@ Reverted; green on the new build, with the three specs that use the `serveMainte
 - The banner arriving or leaving on the page's own 30-second poll: the spec loads and reloads.
 - The other places that show stored sessions (the nav strip's count, the share cards, a profile's
   live card) are unchanged during a pause.
+
+## 2026-12-24 — #308 the nav's player search
+
+`e2e/player-search.spec.ts` and `e2e/support/player-search.ts` — **new**, 24 specs, one new flow. The
+local search reaches the real server and Bungie is stubbed at the network. Either can be held per search
+text and released by the spec, so response order is chosen, not timed. The file seeds players only, under
+namespace **94**, and `seedStaticWorld` is unchanged. Each test sends its own `x-forwarded-for`: the
+middleware allows 30 searches a minute per address, and this file makes more.
+
+**Red runs.** The two screen reader specs failed on the old box, which had no roles. The roles were then
+added on their own, so that the other 22 would fail for their own reasons: 20 did. Two passed: a finished
+name with the local search answering first, and `Name #1234`, already fixed by the parser commit.
+
+**Bite proof.** Those two, and the specs whose red run stopped before the assertion they are about, got
+deliberate breaks, in two builds:
+
+| Break | Specs that failed |
+| --- | --- |
+| the previous rows kept beside the local answer | a finished name, in both response orders |
+| `parseQuery` leaving spaces around `#` | `Name #1234` and Enter |
+| typing, Escape and leaving no longer forgetting an Enter | the four "is cancelled by" specs |
+| no scroll to the highlighted row | scrolling (the row was outside the list) |
+| the list 28rem wide | the phone layout, on `expectNoOverflow` |
+| rows no longer breaking long words | the phone layout, on the list's own overflow (406px) |
+| the "More players" line on any Bungie answer | the "only when it has" half |
+| the Bungie error dropped | one search failing |
+| the down arrow not reopening a closed list | Escape |
+
+All reverted; 24 of 24 pass, twice each.
+
+`expectNoOverflow` skips anything inside a box that scrolls sideways, and `overflow-y: auto` makes the list
+one, so the phone spec also calls `expectNoElementOverflow` on the list.
+
+### What is still NOT covered
+
+- Bungie's real answers. Its public key refuses localhost, so on this machine only the local half can be
+  tried by hand.
+- The 250 ms and 700 ms delays themselves: the specs wait for requests and don't time them.
+- Which players the local search returns, and in what order (#309).
+- A real screen reader. The specs check roles and attributes, not what is announced.

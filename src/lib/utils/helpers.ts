@@ -98,3 +98,13 @@ export function formatRelativeTime(unixSeconds: number, nowMs: number = Date.now
 export function raidReportRunUrl(instanceId: string): string {
     return `https://raid.report/pgcr/${instanceId}`;
 }
+
+/**
+ * Singular or plural, by count: the one convention for it, on Archive and Tracker pages alike.
+ *
+ * Deliberately takes both forms rather than appending an `s`: the Archive page pluralises
+ * `Run`/`Runs` and `it is`/`these are` through the same call.
+ */
+export function plural(n: number, one: string, many: string): string {
+    return n === 1 ? one : many;
+}

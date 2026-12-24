@@ -24,8 +24,8 @@ import type { Difficulty } from '../bungie/difficulty';
 /**
  * Instance-level: the run was entered at the first encounter, finished or not — a Fresh Run
  * (CONTEXT.md). Bungie's fresh-start flag is the only authoritative signal. Read by Raid
- * Activity's sweep (#204) and the Raid Stats Fresh Runs scope (#200), so the two count one
- * population. Aliased `p`, as {@link FULL_CLEAR} is.
+ * Activity's sweep (#204), the Raid Stats Fresh Runs scope (#200) and the Just Finished panel
+ * (#312), so all three agree. Aliased `p`, as {@link FULL_CLEAR} is.
  */
 const FRESH_RUN = 'p.activity_was_started_from_beginning = 1';
 
@@ -1325,7 +1325,7 @@ const RECENT_FINISH_WINDOW_SECONDS = 1800; // 30 minutes
 interface RecentFinishRow {
     instanceId: string;
     activityHash: number;
-    startedFromBeginning: number;
+    fresh: number;
     durationSeconds: number;
     endedAt: number;
 }
@@ -1357,7 +1357,7 @@ export function getRecentFinishes(): RecentFinish[] {
     SELECT
       p.instance_id as instanceId,
       p.activity_hash as activityHash,
-      p.activity_was_started_from_beginning as startedFromBeginning,
+      ${FRESH_RUN} as fresh,
       p.ended_at - p.period as durationSeconds,
       p.ended_at as endedAt
     FROM pgcrs p
@@ -1401,7 +1401,7 @@ function toRecentFinish(row: RecentFinishRow, members: RecentFinishMemberRow[]):
         raidName: getRaidNameFromHash(row.activityHash),
         // A hash in no raid definition is Normal, as in buildRaidFilterClause.
         difficulty: getDifficultyFromHash(row.activityHash) ?? 'normal',
-        checkpoint: row.startedFromBeginning !== 1,
+        checkpoint: row.fresh !== 1,
         durationSeconds: row.durationSeconds,
         endedAt: row.endedAt,
         kills: members.reduce((total, member) => total + member.kills, 0),

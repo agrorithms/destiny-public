@@ -39,6 +39,11 @@ Commit 6: the panel
 Commit 7: docs
 - [x] `CONTEXT.md`, `docs/e2e-coverage.md`, `docs/cloudflare.md`
 
+Simplify pass:
+- [x] `queries.ts` labels a Checkpoint Run through the shared `FRESH_RUN`
+- [x] `plural` moved from `src/app/gos10k/plural-copy.ts` (now a re-export) to `helpers.ts`, and the panel uses it
+- [x] `e2e/support/recent-finishes.ts`: the seed-and-wait step both specs had; unread fixture fields removed
+
 Also touched: `tests/helpers/seed.ts` gained a per-member `membershipType`.
 
 ## Red runs and bite proofs

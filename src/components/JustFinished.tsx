@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import { DIFFICULTY_LABELS } from '@/lib/bungie/difficulty';
 import type { RecentFinish } from '@/lib/db/queries';
-import { formatRelativeTime, formatRunDuration, raidReportRunUrl } from '@/lib/utils/helpers';
+import { formatRelativeTime, formatRunDuration, plural, raidReportRunUrl } from '@/lib/utils/helpers';
 
 /** Rows shown below Tailwind's `sm`. The rest are there but hidden, so no script has to know the width. */
 const PHONE_ROWS = 5;
@@ -94,7 +94,8 @@ function FinishRow({ finish, nowMs }: { finish: RecentFinish; nowMs: number }) {
                 {/* "Took", never "Clear Time": that is a Full Clear's alone (CONTEXT.md). */}
                 <p className="text-xs ui-text-muted">
                     Took {formatRunDuration(finish.durationSeconds)} · ended {formatRelativeTime(finish.endedAt, nowMs)}
-                    {' '}· {countOf(finish.kills, 'kill')} · {countOf(finish.deaths, 'death')}
+                    {' '}· {finish.kills.toLocaleString()} {plural(finish.kills, 'kill', 'kills')}
+                    {' '}· {finish.deaths.toLocaleString()} {plural(finish.deaths, 'death', 'deaths')}
                 </p>
             </div>
             <a
@@ -119,8 +120,4 @@ function Badge({ children }: { children: string }) {
             {children}
         </span>
     );
-}
-
-function countOf(count: number, noun: string): string {
-    return `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`;
 }

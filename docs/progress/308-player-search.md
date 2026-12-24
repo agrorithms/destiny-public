@@ -3,12 +3,14 @@
 Spec: [#308](https://github.com/agrorithms/destiny-public/issues/308). Out of scope: #309.
 
 ### Run state — #308
-Path full · UI yes · base main @ 14ad04c · models: defaults · pass: implement (in progress)
-Suite: not run · Mutation: not run
+Path full · UI yes · base main @ 14ad04c · models: defaults · pass: simplify (in progress); implement done @ af13478
+Suite: not run · Mutation: 100% overall (220/220) @ 3579847
 Decisions:
 - Start (2026-12-24): seams approved, with the eight gap decisions and the defaults below. `CONTEXT.md` glossary entries are the first commit. `AGENTS.md` is left alone.
-Open findings: none
-Follow-up candidates: none
+Open findings:
+- I1 · eslint.config.mjs · `docs/handoffs/**` added to the ignore list, outside the approved seams; a gitignored script there blocked the commit gate · open
+- I2 · player-search.ts · an arrow key doesn't cancel a remembered Enter, so a row arrowed to afterwards opens when the next answer arrives · open
+Follow-up candidates: tick off this component's two warnings on #307 (needs the user's OK)
 Waiting on: nothing
 
 ## Approved seams

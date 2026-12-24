@@ -3,8 +3,8 @@
 Spec: [#308](https://github.com/agrorithms/destiny-public/issues/308). Out of scope: #309.
 
 ### Run state — #308
-Path full · UI yes · base main @ 14ad04c · models: defaults · pass: fix (in progress); review done; simplify done @ 23c2e5e
-Suite: pass @ f8d8f95 (e2e 279, visual:check 86) · Mutation: 100% overall (220/220) @ 9307619, stale since simplify
+Path full · UI yes · base main @ 14ad04c · models: defaults · pass: re-review of the fixes (in progress); fix done @ 1ad0493; review done; simplify done @ 23c2e5e
+Suite: pass @ 954922a (e2e 283, visual:check 86) · Mutation: 100% overall (232/232) @ 954922a
 Decisions:
 - Start (2026-12-24): seams approved, with the eight gap decisions and the defaults below. `CONTEXT.md` glossary entries are the first commit. `AGENTS.md` is left alone.
 - Findings (2026-12-24): fix I2, C1/S1, C2, C3/S2, S3; keep I1; replace the glossary example (S5). The unpushed branch was rewritten for S5, so SHAs here are the new ones.
@@ -13,15 +13,15 @@ Decisions:
 - #307: tick off this component's two warnings only after the PR merges.
 Open findings:
 - I1 · eslint.config.mjs · `docs/handoffs/**` ignored, outside the approved seams · kept
-- I2 · player-search.ts · an arrow key doesn't cancel a remembered Enter · picked
-- C1/S1 · player-search.ts · the typed-code filter skips Bungie's rows, so with five or more digits Enter could open another code · picked
-- C2 · PlayerSearch.tsx · focus stays in the box after a player is opened; a phone keyboard may stay up (inferred) · picked
-- C3/S2 · PlayerSearch.tsx · a scrolling listbox is probably a stray tab stop (inferred) · picked
-- S3 · PlayerSearch.tsx · error text lacks the light-theme red used elsewhere · picked
+- I2 · player-search.ts · an arrow key doesn't cancel a remembered Enter · fixed
+- C1/S1 · player-search.ts · the typed-code filter skips Bungie's rows, so with five or more digits Enter could open another code · fixed
+- C2 · PlayerSearch.tsx · focus stays in the box after a player is opened; a phone keyboard may stay up (inferred) · fixed
+- C3/S2 · PlayerSearch.tsx · a scrolling listbox is probably a stray tab stop (inferred) · fixed
+- S3 · PlayerSearch.tsx · error text lacks the light-theme red used elsewhere · fixed
 - S5 · CONTEXT.md · the glossary's example name · fixed
-- S4 · client-api.ts docblock · safe polish · picked
-- S6 · e2e-coverage.md stale to-do · safe polish · picked
-- S7 · player-search.spec.ts `expectStillAtStart` is async for nothing · safe polish · picked
+- S4 · client-api.ts docblock · safe polish · fixed
+- S6 · e2e-coverage.md stale to-do · safe polish · fixed
+- S7 · player-search.spec.ts `expectStillAtStart` is async for nothing · safe polish · fixed
 Follow-up candidates: none
 Waiting on: nothing
 

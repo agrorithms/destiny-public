@@ -5,6 +5,7 @@ import type { PlayerInfo } from '@/lib/bungie/types';
 import { bungieEnvelope, bungieError } from '../helpers/bungie-profile-builder';
 import { resetTestDb, testDb } from '../helpers/db';
 import { buildEntry, buildPGCR, buildRaidActivity, hoursAgo, NON_RAID_HASH } from '../helpers/pgcr-builder';
+import { readScannerPosition, writeScannerPosition } from '../helpers/scanner-position';
 import { runScript } from '../scripts/run-script';
 
 /**
@@ -53,13 +54,6 @@ function stubBungie({ raids = {}, lastId = 0, userInfo = {}, characterIds = [], 
     });
 }
 
-function setScannerPosition(position: number): void {
-    testDb().prepare(`
-        INSERT INTO crawler_state (key, value) VALUES ('scanner_position', ?)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value
-    `).run(String(position));
-}
-
 const WAIT = { timeout: 5000 };
 
 const asPlayer = ({ base, code, platform }: Names) => ({
@@ -69,7 +63,7 @@ const asPlayer = ({ base, code, platform }: Names) => ({
 
 async function scan(names: Names): Promise<void> {
     const position = nextInstance += 10_000;
-    setScannerPosition(position);
+    writeScannerPosition(BigInt(position));
     stubBungie({ raids: { [position + 1]: raidWith(names, String(position + 1)) }, lastId: position + 1 });
     vi.resetModules();
     const scanner = await import('@/lib/scanner');
@@ -77,8 +71,7 @@ async function scan(names: Names): Promise<void> {
         apiKeys: ['test-scanner-key'], requestsPerSecond: 10_000, batchSize: 2, workers: 1, pauseOnCatchupMs: 5, maxConsecutiveMisses: 2,
     });
     // The position moves on once the batch is stored, players included.
-    await vi.waitFor(() => expect(testDb().prepare("SELECT value FROM crawler_state WHERE key = 'scanner_position'").pluck().get())
-        .toBe(String(position + 1)), WAIT);
+    await vi.waitFor(() => expect(readScannerPosition()).toBe(BigInt(position + 1)), WAIT);
     scanner.stopScanner();
     await vi.waitFor(() => expect(scanner.isScannerRunning()).toBe(false), WAIT);
 }
@@ -97,7 +90,7 @@ async function discoverInBulk(names: Names): Promise<void> {
 /** Its first half is bulk discovery, which finds nobody here; its own upsert is the backward scan's. */
 async function runDiscoverScript(names: Names): Promise<void> {
     const position = nextInstance += 10_000;
-    setScannerPosition(position);
+    writeScannerPosition(BigInt(position));
     // It steps ahead by 1000, takes that for the present, and scans back from there.
     const present = position + 1000;
     stubBungie({ raids: { [present - 1]: raidWith(names, String(present - 1)) }, lastId: present });

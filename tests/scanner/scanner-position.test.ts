@@ -4,6 +4,7 @@ import { resetTestDb, testDb } from '../helpers/db';
 import { MAINTENANCE_STATUSES, maintenanceResponse, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { bungieEnvelope, bungieError } from '../helpers/bungie-profile-builder';
 import { buildPGCR, NON_RAID_HASH, RAID_HASH } from '../helpers/pgcr-builder';
+import { readScannerPosition, writeScannerPosition } from '../helpers/scanner-position';
 import { seedRun } from '../helpers/seed';
 
 type Scanner = typeof import('@/lib/scanner');
@@ -98,24 +99,6 @@ function pgcrResponse(instanceId: bigint, activityHash: number): Response {
 /** How many times the scanner has asked for an id, this request included. */
 function timesRequested(instanceId: bigint): number {
     return requested.filter((id) => id === instanceId).length;
-}
-
-/** Writes the stored Scanner Position the way scripts/discover.ts does. */
-function writeScannerPosition(position: bigint): void {
-    testDb().prepare(`
-        INSERT INTO crawler_state (key, value, updated_at)
-        VALUES ('scanner_position', ?, unixepoch())
-        ON CONFLICT(key) DO UPDATE SET
-          value = excluded.value,
-          updated_at = unixepoch()
-    `).run(position.toString());
-}
-
-function readScannerPosition(): bigint | null {
-    const row = testDb().prepare(
-        "SELECT value FROM crawler_state WHERE key = 'scanner_position'"
-    ).get() as { value: string } | undefined;
-    return row ? BigInt(row.value) : null;
 }
 
 /**

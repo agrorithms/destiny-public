@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/test-fixtures';
 import { upsertPlayer } from '../src/lib/db/queries';
 import { seedPlayer } from '../tests/helpers/seed';
+import { pauseClock } from './support/clock';
 import { drivePlayerSearch, recordSearchTimes, type PlayerSearchDriver } from './support/player-search';
 import { boxOf, expectNoElementOverflow, expectNoOverflow } from './support/viewport';
 
@@ -237,8 +238,7 @@ test.describe('the suggestions', () => {
         const search = await drivePlayerSearch(page);
         await search.open(START);
 
-        // From here the page's clock moves only when it is told to.
-        await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+        await pauseClock(page);
         await search.box.pressSequentially('Narrow9');
         await page.clock.runFor(100);
         await search.box.press('4');

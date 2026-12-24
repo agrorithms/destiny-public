@@ -15,18 +15,13 @@ import 'dotenv/config';
 import { openMaintenanceDb, DB_PATH } from '../src/lib/db';
 import { initializeSchema } from '../src/lib/db/schema';
 import { countPlayersLeftToFill, fillSearchNames } from '../src/lib/db/search-names';
+import { arg, parsePositiveInt } from './lib/args';
 
 const DEFAULT_BATCH = 10_000;
 const REPORT_EVERY = 100_000;
 
 function log(message: string): void {
     console.log(`[backfill-search-names] ${message}`);
-}
-
-function batchSizeFromArgs(): number {
-    const index = process.argv.indexOf('--batch');
-    const parsed = index === -1 ? NaN : parseInt(process.argv[index + 1], 10);
-    return parsed > 0 ? parsed : DEFAULT_BATCH;
 }
 
 function main(): void {
@@ -41,7 +36,7 @@ function main(): void {
 
         let nextReport = REPORT_EVERY;
         const updated = fillSearchNames(db, {
-            batchSize: batchSizeFromArgs(),
+            batchSize: parsePositiveInt(arg('--batch'), DEFAULT_BATCH),
             onBatch: ({ checked, updated }) => {
                 if (checked < nextReport) return;
                 nextReport += REPORT_EVERY;

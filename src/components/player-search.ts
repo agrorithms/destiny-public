@@ -1,6 +1,4 @@
-import { formatBungieDisplayName } from '../lib/bungie/display-name';
-import { parseQuery } from '../lib/bungie/search-mapping';
-import type { PlayerInfo } from '../lib/bungie/types';
+import { MIN_BUNGIE_BASE_NAME, MIN_SEARCH_TEXT, parseQuery, type SearchRow } from '../lib/bungie/search-mapping';
 
 /**
  * What the player search shows and does (#308), with no React in it: the list, the messages and
@@ -10,16 +8,6 @@ import type { PlayerInfo } from '../lib/bungie/types';
  * The two answers are held apart, each with the text it was asked for, and only combined for
  * display. So neither can discard the other, and an answer for other text is never shown.
  */
-
-export interface SearchRow {
-    membershipId: string;
-    membershipType: number;
-    /** `Name#Code`, or the bare name of a player with no code. */
-    displayName: string;
-    baseName: string;
-    /** The Platform Name. */
-    secondaryDisplayName: string;
-}
 
 export type SearchSource = 'local' | 'bungie';
 
@@ -80,21 +68,6 @@ export const EMPTY_SEARCH: SearchState = {
     closed: null,
 };
 
-/** The local search needs two characters, Bungie a Base Name of three. */
-const MIN_TEXT = 2;
-const MIN_BUNGIE_BASE_NAME = 3;
-
-export function toRow(player: PlayerInfo): SearchRow {
-    const { membershipId, membershipType, displayName, bungieGlobalDisplayName } = player;
-    return {
-        membershipId,
-        membershipType,
-        displayName: formatBungieDisplayName(player),
-        baseName: bungieGlobalDisplayName || displayName || membershipId,
-        secondaryDisplayName: displayName || membershipId,
-    };
-}
-
 export function viewSearch(state: SearchState): SearchView {
     const rows = listRows(state);
     const baseName = parseQuery(state.text).baseName.toLowerCase();
@@ -117,7 +90,7 @@ export function submitted(state: SearchState): Submission {
         ?? rows.find((row) => isExactMatch(row, state.text));
     if (clear) return { state, open: clear };
 
-    if (!isLocalFinished(state) || !isBungieFinished(state)) {
+    if (!isFinished(state)) {
         return { state: { ...state, enterRemembered: true }, open: null };
     }
     // With more pages at Bungie, the one row listed is not the only answer.
@@ -186,7 +159,7 @@ export function focused(state: SearchState): SearchState {
 function messagesFor(state: SearchState, hasRows: boolean): SearchMessage[] {
     const { local, bungie } = state;
     const messages = progressMessages(state, hasRows);
-    const finished = isLocalFinished(state) && isBungieFinished(state);
+    const finished = isFinished(state);
     if (finished && local?.error && !hasRows) messages.push({ text: local.error, isError: true });
     if (finished && bungie?.error) messages.push({ text: bungie.error, isError: true });
     if (bungie?.hasMore && (hasRows || finished)) messages.push({ text: 'More players on Bungie. Keep typing or add the #code.' });
@@ -200,6 +173,10 @@ function progressMessages(state: SearchState, hasRows: boolean): SearchMessage[]
     return [{ text: state.bungie?.error ? 'No tracked players found' : 'No players found' }];
 }
 
+function isFinished(state: SearchState): boolean {
+    return isLocalFinished(state) && isBungieFinished(state);
+}
+
 function isLocalFinished(state: SearchState): boolean {
     return state.local !== null || !canSearch(state.text);
 }
@@ -211,7 +188,7 @@ function isBungieFinished(state: SearchState): boolean {
 
 /** Whether the text is long enough to search for at all. */
 export function canSearch(text: string): boolean {
-    return text.length >= MIN_TEXT;
+    return text.length >= MIN_SEARCH_TEXT;
 }
 
 /** An exact Bungie Name match, then local results in the server's order, then Bungie-only players. */

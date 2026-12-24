@@ -1,15 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { formatBungieDisplayName, searchPlayersByName } from '@/lib/db/queries';
+import { searchPlayersByName } from '@/lib/db/queries';
 import type { PlayerSearchResult } from '@/lib/db/queries';
-import { parseQuery, type ParsedSearchQuery } from '@/lib/bungie/search-mapping';
+import { MIN_SEARCH_TEXT, parseQuery, toSearchRow, type ParsedSearchQuery, type SearchRow } from '@/lib/bungie/search-mapping';
 import { withNoStore } from '@/lib/http/cache';
 
-interface SearchResponseResult {
-    membershipId: string;
-    membershipType: number;
-    displayName: string;
-    baseName: string;
-    secondaryDisplayName: string;
+interface SearchResponseResult extends SearchRow {
     isExactFullMatch: boolean;
     isExactNameMatch: boolean;
 }
@@ -18,19 +13,12 @@ function formatResults(parsed: ParsedSearchQuery, localResults: PlayerSearchResu
     const lowerQuery = parsed.text.toLowerCase();
     const nameOnly = parsed.baseName.toLowerCase();
 
-    return localResults.map((row) => {
-        const baseName = row.bungieGlobalDisplayName || row.displayName || '';
-        const fullName = formatBungieDisplayName(row);
-        const secondaryDisplayName = row.displayName || row.membershipId;
-
+    return localResults.map((player) => {
+        const row = toSearchRow(player);
         return {
-            membershipId: row.membershipId,
-            membershipType: row.membershipType,
-            displayName: fullName,
-            baseName,
-            secondaryDisplayName,
-            isExactFullMatch: fullName.toLowerCase() === lowerQuery,
-            isExactNameMatch: baseName.toLowerCase() === nameOnly,
+            ...row,
+            isExactFullMatch: row.displayName.toLowerCase() === lowerQuery,
+            isExactNameMatch: row.baseName.toLowerCase() === nameOnly,
         };
     });
 }
@@ -43,7 +31,7 @@ export async function GET(request: NextRequest) {
     const limit = Math.min(Math.max(parseInt(request.nextUrl.searchParams.get('limit') || '8', 10), 1), 20);
 
     const parsed = parseQuery(query);
-    if (parsed.text.length < 2) {
+    if (parsed.text.length < MIN_SEARCH_TEXT) {
         return withNoStore(NextResponse.json({ query, results: [] }));
     }
 

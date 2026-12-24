@@ -7,10 +7,12 @@
 // builders, pure search mappers, and types.
 import { BungieEndpoints } from './endpoints';
 import {
+    MIN_BUNGIE_BASE_NAME,
     filterByPartialCode,
     mapExactSearchResponseToPlayers,
-    mapGlobalSearchResponseToPlayers,
+    mapGlobalSearchResponse,
     parseQuery,
+    type BungiePlayerSearch,
 } from './search-mapping';
 import type {
     BungieResponse,
@@ -18,7 +20,6 @@ import type {
     DestinyLinkedProfilesResponse,
     DestinyProfileResponse,
     DestinyUserSearchResponse,
-    PlayerInfo,
 } from './types';
 
 export type ClientBungieErrorKind = 'rate_limited' | 'maintenance' | 'privacy' | 'network' | 'api';
@@ -149,19 +150,13 @@ export async function fetchLinkedProfilesClient(
     return response.Response;
 }
 
-export interface BungiePlayerSearch {
-    players: PlayerInfo[];
-    /** Bungie has further pages of this search. Only the first is ever read. */
-    hasMore: boolean;
-}
-
 /**
  * Search Bungie for a player by Bungie name. Mirrors the (now-removed) server fallback:
  * exact lookup when a full 4-digit code is given, prefix search otherwise.
  */
 export async function searchBungiePlayerClient(query: string): Promise<BungiePlayerSearch> {
     const parsed = parseQuery(query);
-    if (parsed.baseName.length < 3) return { players: [], hasMore: false };
+    if (parsed.baseName.length < MIN_BUNGIE_BASE_NAME) return { players: [], hasMore: false };
 
     if (parsed.exactCode !== null) {
         const url = BungieEndpoints.searchDestinyPlayerByBungieName(-1);
@@ -179,8 +174,6 @@ export async function searchBungiePlayerClient(query: string): Promise<BungiePla
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ displayNamePrefix: parsed.baseName }),
     });
-    return {
-        players: filterByPartialCode(mapGlobalSearchResponseToPlayers(response), parsed),
-        hasMore: !Array.isArray(response.Response) && response.Response?.hasMore === true,
-    };
+    const { players, hasMore } = mapGlobalSearchResponse(response);
+    return { players: filterByPartialCode(players, parsed), hasMore };
 }

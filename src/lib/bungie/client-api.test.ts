@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { bungieEnvelope } from '../../../tests/helpers/bungie-profile-builder';
 import { searchBungiePlayerClient } from './client-api';
 
 /**
@@ -6,7 +7,7 @@ import { searchBungiePlayerClient } from './client-api';
  * whether Bungie has more (#308). Only `fetch` is stubbed.
  */
 function bungieAnswers(response: unknown): void {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ErrorCode: 1, Response: response }))));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(bungieEnvelope(response)))));
 }
 
 const member = (membershipId: string, code: number) => ({

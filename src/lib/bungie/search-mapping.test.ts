@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseQuery } from './search-mapping';
+import { parseQuery, toSearchRow } from './search-mapping';
 
 /**
  * The search text both halves of the player search use (#308): the browser, for Bungie and for
@@ -24,5 +24,19 @@ describe('parseQuery', () => {
 
     it('reads a name with nothing after the # as having no code', () => {
         expect(parseQuery('Name #')).toEqual({ text: 'Name#', baseName: 'Name', partialCode: null, exactCode: null });
+    });
+});
+
+describe('toSearchRow', () => {
+    it('names a player by Name#Code, with the Platform Name beside it', () => {
+        expect(toSearchRow({ membershipId: '1', membershipType: 2, displayName: 'psn', bungieGlobalDisplayName: 'Sky', bungieGlobalDisplayNameCode: 7 }))
+            .toEqual({ membershipId: '1', membershipType: 2, displayName: 'Sky#0007', baseName: 'Sky', secondaryDisplayName: 'psn' });
+    });
+
+    it('falls back to the Platform Name, then the id', () => {
+        expect(toSearchRow({ membershipId: '1', membershipType: 2, displayName: 'psn' }))
+            .toMatchObject({ displayName: 'psn', baseName: 'psn', secondaryDisplayName: 'psn' });
+        expect(toSearchRow({ membershipId: '1', membershipType: 2, displayName: '' }))
+            .toMatchObject({ displayName: '1', baseName: '1', secondaryDisplayName: '1' });
     });
 });

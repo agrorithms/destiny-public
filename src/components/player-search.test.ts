@@ -10,13 +10,12 @@ import {
     resolveRememberedEnter,
     shouldAskBungie,
     submitted,
-    toRow,
     typed,
     viewSearch,
     type SearchOutcome,
-    type SearchRow,
     type SearchState,
 } from './player-search';
+import type { SearchRow } from '../lib/bungie/search-mapping';
 
 /**
  * The player search's rules (#308). The state is only ever built the way the component builds
@@ -245,20 +244,6 @@ describe('closing the list', () => {
         expect(isOpen(focused(left(settled)))).toBe(true);
         expect(isOpen(focused(left(dismissed(settled))))).toBe(false);
         expect(isOpen(bungie(left(settled), [sky3]))).toBe(false);
-    });
-});
-
-describe('a player Bungie found', () => {
-    it('is named by Name#Code, with the Platform Name beside it', () => {
-        expect(toRow({ membershipId: '1', membershipType: 2, displayName: 'psn', bungieGlobalDisplayName: 'Sky', bungieGlobalDisplayNameCode: 7 }))
-            .toEqual({ membershipId: '1', membershipType: 2, displayName: 'Sky#0007', baseName: 'Sky', secondaryDisplayName: 'psn' });
-    });
-
-    it('falls back to the Platform Name, then the id', () => {
-        expect(toRow({ membershipId: '1', membershipType: 2, displayName: 'psn' }))
-            .toMatchObject({ displayName: 'psn', baseName: 'psn', secondaryDisplayName: 'psn' });
-        expect(toRow({ membershipId: '1', membershipType: 2, displayName: '' }))
-            .toMatchObject({ displayName: '1', baseName: '1', secondaryDisplayName: '1' });
     });
 });
 

@@ -3,6 +3,7 @@
 import { FocusEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { describeClientBungieError, isClientBungieError, searchBungiePlayerClient } from '@/lib/bungie/client-api';
+import { toSearchRow, type SearchRow } from '@/lib/bungie/search-mapping';
 import {
     EMPTY_SEARCH,
     answered,
@@ -15,11 +16,9 @@ import {
     resolveRememberedEnter,
     shouldAskBungie,
     submitted,
-    toRow,
     typed,
     viewSearch,
     type SearchOutcome,
-    type SearchRow,
     type SearchSource,
     type SearchState,
 } from './player-search';
@@ -264,7 +263,7 @@ async function searchTracker(text: string, signal: AbortSignal): Promise<SearchO
 async function searchBungie(text: string): Promise<SearchOutcome> {
     try {
         const { players, hasMore } = await searchBungiePlayerClient(text);
-        return { text, rows: players.map(toRow), hasMore };
+        return { text, rows: players.map(toSearchRow), hasMore };
     } catch (err) {
         if (!isClientBungieError(err)) console.warn('Bungie search failed:', err);
         return { text, rows: [], error: describeClientBungieError(err) };

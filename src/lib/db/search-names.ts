@@ -63,15 +63,40 @@ export interface FillProgress {
     updated: number;
 }
 
+/**
+ * Fills the search columns of every player, and returns how many had to change. Each batch is its
+ * own transaction, so a stopped run keeps what it did and a second one does the rest. It compares
+ * every row rather than looking for empty ones, so it also corrects a player renamed by a version
+ * of the app that did not know the columns.
+ */
 export function fillSearchNames(
     db: Database.Database,
-    options: { batchSize: number; onBatch?: (progress: FillProgress) => void }
+    { batchSize, onBatch }: { batchSize: number; onBatch?: (progress: FillProgress) => void }
 ): number {
-    void db;
-    return options.batchSize * 0;
+    const nextRows = db.prepare(`SELECT ${NAMED_ROW_COLUMNS} FROM players WHERE rowid > ? ORDER BY rowid LIMIT ?`);
+    const sync = prepareSearchNameSync(db);
+    const progress: FillProgress = { checked: 0, updated: 0 };
+
+    const fillBatch = db.transaction((afterRowid: number): NamedRow | undefined => {
+        const rows = nextRows.all(afterRowid, batchSize) as NamedRow[];
+        progress.checked += rows.length;
+        progress.updated += rows.filter(sync).length;
+        return rows.at(-1);
+    });
+
+    // Immediate: a batch that read first could not write if another process wrote in between.
+    let last = fillBatch.immediate(0);
+    while (last) {
+        onBatch?.({ ...progress });
+        last = fillBatch.immediate(last.rowid);
+    }
+    return progress.updated;
 }
 
+/** Players who have a name but can't be found by it yet. */
 export function countPlayersLeftToFill(db: Database.Database): number {
-    void db;
-    return -1;
+    return db.prepare(`
+      SELECT COUNT(*) FROM players
+      WHERE search_name IS NULL AND (bungie_global_display_name <> '' OR display_name <> '')
+    `).pluck().get() as number;
 }

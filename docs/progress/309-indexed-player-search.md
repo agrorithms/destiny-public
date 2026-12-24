@@ -64,8 +64,8 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
    - [x] `src/lib/scanner/index.ts`, `src/lib/discovery/snowball-concurrent.ts`
    - [x] `scripts/discover.ts`, `scripts/cleanup/backfill-player-names.ts`
 4. The fill, red then green
-   - [ ] `tests/scripts/backfill-search-names.test.ts` (new)
-   - [ ] `src/lib/db/search-names.ts`, `scripts/backfill-search-names.ts` (new), `package.json`
+   - [x] `tests/scripts/backfill-search-names.test.ts` (new)
+   - [x] `src/lib/db/search-names.ts`, `scripts/backfill-search-names.ts` (new), `package.json`
 5. The browser's rules, red then green
    - [ ] `src/components/player-search.test.ts`
    - [ ] `src/components/player-search.ts`

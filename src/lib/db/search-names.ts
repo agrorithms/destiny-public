@@ -55,3 +55,23 @@ export function prepareNameWrite(db: Database.Database, sql: string): (...params
         if (row) sync(row);
     });
 }
+
+export interface FillProgress {
+    /** Players looked at so far. */
+    checked: number;
+    /** Of those, how many had to change. */
+    updated: number;
+}
+
+export function fillSearchNames(
+    db: Database.Database,
+    options: { batchSize: number; onBatch?: (progress: FillProgress) => void }
+): number {
+    void db;
+    return options.batchSize * 0;
+}
+
+export function countPlayersLeftToFill(db: Database.Database): number {
+    void db;
+    return -1;
+}

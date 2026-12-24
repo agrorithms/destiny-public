@@ -17,6 +17,7 @@ import { getDb } from './index';
 import { prepareNameWrite } from './search-names';
 import type { PlayerInfo } from '../bungie/types';
 import { CODE_LENGTH, parseNameSearch } from '../bungie/search-mapping';
+import { formatBungieDisplayName } from '../bungie/display-name';
 import { getAllRaidDefinitions, getDifficultyFromHash, getHashesWithDifficulty, getRaidNameFromHash } from '../bungie/manifest';
 import type { Difficulty } from '../bungie/difficulty';
 
@@ -1336,6 +1337,17 @@ interface RecentFinishRow {
     endedAt: number;
 }
 
+interface RecentFinishMemberRow {
+    membershipId: string;
+    membershipType: number;
+    completed: number;
+    kills: number;
+    deaths: number;
+    displayName: string | null;
+    bungieGlobalDisplayName: string | null;
+    bungieGlobalDisplayNameCode: number | null;
+}
+
 /**
  * The latest Recent Finishes, for the homepage's Just Finished panel (#312): those that ended in the
  * last 30 minutes, then, in whatever places are left, the most recently ended older ones.
@@ -1366,7 +1378,29 @@ export function getRecentFinishes(): RecentFinish[] {
     const recent = readFinishes('>=', RECENT_FINISH_ORDER, RECENT_FINISH_LIMIT);
     const older = readFinishes('<', 'p.ended_at DESC, p.instance_id DESC', RECENT_FINISH_LIMIT - recent.length);
 
-    return [...recent, ...older].map((row) => ({
+    // `players` first for the type as well as the name: only it holds the code, and a report gives
+    // about one finisher in 200 the type 0, which no profile page accepts.
+    const readMembers = db.prepare(`
+    SELECT
+      pp.membership_id as membershipId,
+      COALESCE(pl.membership_type, pp.membership_type) as membershipType,
+      pp.completed as completed,
+      pp.kills as kills,
+      pp.deaths as deaths,
+      COALESCE(pl.display_name, pp.display_name) as displayName,
+      COALESCE(pl.bungie_global_display_name, pp.bungie_global_display_name) as bungieGlobalDisplayName,
+      pl.bungie_global_display_name_code as bungieGlobalDisplayNameCode
+    FROM pgcr_players pp
+    LEFT JOIN players pl ON pl.membership_id = pp.membership_id
+    WHERE pp.instance_id = ?
+    ORDER BY pp.membership_id
+  `);
+
+    return [...recent, ...older].map((row) => toRecentFinish(row, readMembers.all(row.instanceId) as RecentFinishMemberRow[]));
+}
+
+function toRecentFinish(row: RecentFinishRow, members: RecentFinishMemberRow[]): RecentFinish {
+    return {
         instanceId: row.instanceId,
         raidName: getRaidNameFromHash(row.activityHash),
         // A hash in no raid definition is Normal, as in buildRaidFilterClause.
@@ -1374,10 +1408,16 @@ export function getRecentFinishes(): RecentFinish[] {
         checkpoint: row.startedFromBeginning !== 1,
         durationSeconds: row.durationSeconds,
         endedAt: row.endedAt,
-        kills: 0,
-        deaths: 0,
-        finishers: [],
-    }));
+        kills: members.reduce((total, member) => total + member.kills, 0),
+        deaths: members.reduce((total, member) => total + member.deaths, 0),
+        finishers: members
+            .filter((member) => member.completed === 1)
+            .map((member) => ({
+                membershipId: member.membershipId,
+                membershipType: member.membershipType,
+                displayName: formatBungieDisplayName(member),
+            })),
+    };
 }
 
 export interface PlayerRecentCompletion {

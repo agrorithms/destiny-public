@@ -209,7 +209,8 @@ function isBungieFinished(state: SearchState): boolean {
     return state.bungie !== null || (!state.bungieAsked && !shouldAskBungie(state));
 }
 
-function canSearch(text: string): boolean {
+/** Whether the text is long enough to search for at all. */
+export function canSearch(text: string): boolean {
     return text.length >= MIN_TEXT;
 }
 

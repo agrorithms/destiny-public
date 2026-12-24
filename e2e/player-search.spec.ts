@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/test-fixtures';
 import { upsertPlayer } from '../src/lib/db/queries';
 import { seedPlayer } from '../tests/helpers/seed';
@@ -58,6 +58,29 @@ async function expectStillAtStart(page: Page): Promise<void> {
 /** Long enough for React to have shown an answer that has just arrived. */
 async function nextPaint(page: Page): Promise<void> {
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+
+/** The text's contrast with the background behind it, painted first because colours may be oklch. */
+async function contrastOf(text: Locator): Promise<number> {
+    return text.evaluate((element) => {
+        const luminance = (color: string) => {
+            const context = document.createElement('canvas').getContext('2d')!;
+            context.fillStyle = color;
+            context.fillRect(0, 0, 1, 1);
+            const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((byte) => {
+                const channel = byte / 255;
+                return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        let behind: Element = element;
+        while (getComputedStyle(behind).backgroundColor === 'rgba(0, 0, 0, 0)' && behind.parentElement) behind = behind.parentElement;
+        const [dark, light] = [
+            luminance(getComputedStyle(element).color),
+            luminance(getComputedStyle(behind).backgroundColor),
+        ].sort((a, b) => a - b);
+        return (light + 0.05) / (dark + 0.05);
+    });
 }
 
 test.describe('for a screen reader', () => {
@@ -207,6 +230,15 @@ test.describe('the suggestions', () => {
         await expect(search.row('Shared94#9414')).toBeVisible();
         await expect(search.status).toHaveText('');
     });
+
+    test('a code of five digits or more finds nobody, without asking Bungie', async ({ page }) => {
+        const search = await drivePlayerSearch(page);
+        search.bungie.answer(TARGET.name, { players: [TARGET], hasMore: true });
+        await search.open(START);
+        await search.box.fill('Target94#94011');
+        await expect(search.status).toHaveText('No players found');
+        expect(search.bungie.asked).toEqual([]);
+    });
 });
 
 test.describe('Enter', () => {
@@ -310,6 +342,27 @@ test.describe('Enter', () => {
             await expectStillAtStart(page);
         });
     }
+
+    test('is cancelled by an arrow key: the row arrowed to opens on a new Enter, not on the next answer', async ({ page }) => {
+        const search = await drivePlayerSearch(page);
+        search.bungie.hold(SHARED);
+        await search.open(START);
+        await search.box.fill(SHARED);
+        await expect(search.rows).toHaveCount(3);
+        await expect.poll(() => search.bungie.asked).toContain(SHARED);
+
+        await search.box.press('Enter');
+        await search.box.press('ArrowDown');
+        await expect.poll(search.highlighted).toContain('Shared94#');
+        await search.bungie.release(SHARED);
+        await nextPaint(page);
+        await expect(search.status).toHaveText('');
+        await expect(search.box).toHaveValue(SHARED);
+        await expect(search.rows).toHaveCount(3);
+
+        await search.box.press('Enter');
+        await expect(page).toHaveURL(/\/player\//);
+    });
 });
 
 test.describe('the list', () => {
@@ -370,6 +423,8 @@ test.describe('the list', () => {
         await expect(page).toHaveURL(profileOf(TARGET.membershipId));
         await expect(search.box).toHaveValue('');
         await expect(search.list).toHaveCount(0);
+        // A focused box keeps a phone's keyboard up over the page just opened.
+        await expect(search.box).not.toBeFocused();
 
         await search.bungie.release(TARGET.name);
         await nextPaint(page);
@@ -391,6 +446,31 @@ test.describe('the list', () => {
             const [row, list] = [await boxOf(last), await boxOf(search.list)];
             return row.y >= list.y && row.y + row.height <= list.y + list.height;
         }).toBe(true);
+    });
+
+    test('is not a Tab stop when it scrolls, so tabbing past the button closes it', async ({ page }) => {
+        const search = await drivePlayerSearch(page);
+        await search.open(START);
+        await search.box.fill(SCROLL);
+        await expect(search.rows).toHaveCount(10);
+        expect(await search.list.evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true);
+
+        await page.keyboard.press('Tab');
+        await expect(search.button).toBeFocused();
+        await expect(search.rows).toHaveCount(10);
+        await page.keyboard.press('Tab');
+        await expect(search.list).toHaveCount(0);
+        await expect(search.box).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('says what went wrong in a colour that can be read in the light theme', async ({ page }) => {
+        await page.emulateMedia({ colorScheme: 'light' });
+        const search = await drivePlayerSearch(page);
+        search.bungie.answer(TARGET.name, { fails: true });
+        await search.open(START);
+        await search.box.fill(TARGET.name);
+        // WCAG AA for text this small.
+        expect(await contrastOf(search.status.getByText('Bungie API is under maintenance.'))).toBeGreaterThanOrEqual(4.5);
     });
 
     test('fits a phone, with the longest names', async ({ page }) => {

@@ -177,6 +177,20 @@ describe('asking Bungie', () => {
         expect(shouldAskBungie(type('sky#1111', type('Sky#111', exact)))).toBe(true);
         expect(shouldAskBungie(local(type('Sky'), [sky1]))).toBe(true);
     });
+
+    it('is skipped for more digits than a code has, which nobody can match', () => {
+        expect(shouldAskBungie(type('Sky#12345'))).toBe(false);
+        expect(shouldAskBungie(type('Sky #001234'))).toBe(false);
+        expect(shouldAskBungie(type('A#5555#12345'))).toBe(false);
+    });
+
+    it('is not skipped for up to four digits, leading zeros included', () => {
+        for (const code of ['', '0', '00', '001', '0012', '1234']) {
+            expect(shouldAskBungie(type(`Sky#${code}`)), `Sky#${code}`).toBe(true);
+        }
+        // Digits in the name are not a code.
+        expect(shouldAskBungie(type('Sky12345'))).toBe(true);
+    });
 });
 
 describe('the highlight', () => {
@@ -290,6 +304,12 @@ describe('Enter', () => {
         expect(remembers(escaped)).toBe(false);
     });
 
+    it('counts Bungie as finished when more digits are typed than a code has', () => {
+        const state = local(type('Sky#12345'), [sky1]);
+        expect(opened(state)).toBeNull();
+        expect(remembers(state)).toBe(false);
+    });
+
     it('opens nobody when several players are listed, and is not remembered', () => {
         const state = bungie(local(type('Sky'), [sky1, sky2]), [sky3]);
         expect(opened(state)).toBeNull();
@@ -353,6 +373,23 @@ describe('Enter', () => {
         expect(resolved(bungie(local(left(waiting), [sky1]), []))).toBeNull();
     });
 
+    it('is cancelled by an arrow key, so only a new Enter opens the player arrowed to', () => {
+        const waiting = submitted(local(type('Sky'), [sky1, sky2])).state;
+        for (const [step, chosen] of [[1, 'Sky#1111'], [-1, 'Sky#2222']] as const) {
+            const settled = bungie(moved(waiting, step), []);
+            expect(resolved(settled)).toBeNull();
+            expect(opened(settled)).toBe(chosen);
+        }
+    });
+
+    it('is cancelled by an arrow key that has no row to go to', () => {
+        const waiting = submitted(type('Sky#1111')).state;
+        expect(resolved(local(moved(waiting, 1), [sky1]))).toBeNull();
+        const closed = submitted(dismissed(type('Sky#1111'))).state;
+        expect(resolved(local(moved(closed, 1), [sky1]))).toBeNull();
+        expect(resolved(local(moved(closed, -1), [sky1]))).toBeNull();
+    });
+
     it('opens nobody on an answer when Enter was not pressed', () => {
         const state = local(type('Sky#1111'), [sky1]);
         expect(resolveRememberedEnter(state)).toEqual({ state, open: null });
@@ -408,6 +445,7 @@ describe('the messages', () => {
     it('say nobody was found once both searches have finished', () => {
         expect(messages(bungie(local(type('Sky'), []), []))).toEqual([{ text: 'No players found' }]);
         expect(messages(local(type('Sk'), []))).toEqual([{ text: 'No players found' }]);
+        expect(messages(local(type('Sky#12345'), [sky1]))).toEqual([{ text: 'No players found' }]);
     });
 
     it('say no tracked player was found, and why, when Bungie failed', () => {

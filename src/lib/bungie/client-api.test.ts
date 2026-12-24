@@ -53,6 +53,19 @@ describe('searchBungiePlayerClient', () => {
         expect(answer.hasMore).toBe(false);
     });
 
+    it('matches a partial code from its leading zeros', async () => {
+        bungieAnswers({ searchResults: [found('1', 1234), found('2', 12)] });
+        const { players } = await searchBungiePlayerClient('Skylark#00');
+        expect(players.map((player) => player.membershipId)).toEqual(['2']);
+    });
+
+    it('asks for a full code with leading zeros as the number Bungie stores', async () => {
+        bungieAnswers([member('2', 12)]);
+        await searchBungiePlayerClient('Skylark#0012');
+        const [, request] = vi.mocked(fetch).mock.calls[0];
+        expect(JSON.parse(String(request?.body))).toEqual({ displayName: 'Skylark', displayNameCode: 12 });
+    });
+
     it('answers nothing for a Base Name too short for Bungie', async () => {
         bungieAnswers({ searchResults: [found('1', 1234)], hasMore: true });
         expect(await searchBungiePlayerClient('Sk')).toEqual({ players: [], hasMore: false });

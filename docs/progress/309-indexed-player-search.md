@@ -3,7 +3,7 @@
 Spec: [#309](https://github.com/agrorithms/destiny-public/issues/309). Builds on #308 (merged).
 
 ### Run state — #309
-Path full · UI yes · base main @ 9a4209f · models: defaults · pass: implement (in progress)
+Path full · UI yes · base main @ 9a4209f · models: defaults · pass: implement (done), simplify next
 Suite: not run · Mutation: 99.3% overall (136/137) @ f98f166
 Decisions:
 - Start (2026-12-24): branch, path and seams approved, with the decisions below.
@@ -12,7 +12,10 @@ Follow-up candidates:
 - `scripts/discover.ts` always passes a null code, so a renamed player keeps the old one · existing bug
 - a session check on a requested player stores the Base Name as the Platform Name (`active-sessions.ts:162`) · existing bug
 - the scanner and bulk discovery use `code || null`, which would drop code `0000` · existing bug, no stored player has it
-Waiting on: nothing
+Waiting on: three answers before the simplify pass
+1. A first search whose part of the index isn't in the OS file cache can exceed 50 ms (60 to 312 ms). Accept?
+2. The name backfill script is gitignored, so its change isn't in the PR and its tests skip in CI. Move it to `scripts/` and track it?
+3. The runbook fills before building, then restarts and fills again. The ticket says build, then fill. Accept?
 
 ## Decisions
 

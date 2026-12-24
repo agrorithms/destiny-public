@@ -3,7 +3,7 @@
 Spec: [#309](https://github.com/agrorithms/destiny-public/issues/309). Builds on #308 (merged).
 
 ### Run state — #309
-Path full · UI yes · base main @ 9a4209f · models: defaults · pass: fix (done), re-review in progress
+Path full · UI yes · base main @ 9a4209f · models: defaults · pass: finish (in progress)
 Suite: pass @ 7d5ca09 (e2e 284, visual:check 86, no overflow) · Mutation: 99.3% @ f98f166, stale: re-run in progress
 Decisions:
 - Start (2026-12-24): branch, path and seams approved, with the decisions below.
@@ -24,6 +24,9 @@ Open findings:
 - Q4 · the local and Bungie searches split `C#dev` differently, so Bungie is never asked · follow-up
 - S6 · `CLAUDE.md` wording for the name-write rule · approved as proposed, added at Finish
 - S3, S4, S5 · runbook and comment wording · safe polish, fixed
+- C4 · backfill-player-names.ts · a bad `--limit` now processes every candidate, with no message · open
+- S7 · the partial index isn't applied where an earlier commit of this branch already made the full one · checked: the local Tracker has neither, no action
+- S8 · tests/README.md · the new middleware test wasn't in the layout · fixed
 Follow-up candidates:
 - `scripts/discover.ts` always passes a null code, so a renamed player keeps the old one · existing bug
 - a session check on a requested player stores the Base Name as the Platform Name (`active-sessions.ts:162`) · existing bug

@@ -153,7 +153,8 @@ tests/
 ├── scanner/             the PGCR scanner's real loop, against the test db
 ├── scripts/             pure logic from scripts/ (Vitest's include has no scripts/), and whole scripts,
 │                        run by importing them (run-script.ts)
-└── setup/               global setup: db path, network guard
+├── setup/               global setup: db path, network guard
+└── middleware.test.ts   the rate limit on the player search, through the real middleware
 src/**/*.test.ts         pure-logic tests, next to what they cover
 e2e/**/*.spec.ts         Playwright browser tests (different runner)
 ```

@@ -3,15 +3,23 @@
 Spec: [#308](https://github.com/agrorithms/destiny-public/issues/308). Out of scope: #309.
 
 ### Run state — #308
-Path full · UI yes · base main @ 14ad04c · models: defaults · pass: review (in progress); simplify done @ 9300857
+Path full · UI yes · base main @ 14ad04c · models: defaults · pass: review done, stopped at Findings; simplify done @ 9300857
 Suite: pass @ 2114e52 (e2e 279, visual:check 86) · Mutation: 100% overall (220/220) @ 3579847, stale since simplify
 Decisions:
 - Start (2026-12-24): seams approved, with the eight gap decisions and the defaults below. `CONTEXT.md` glossary entries are the first commit. `AGENTS.md` is left alone.
-Open findings:
-- I1 · eslint.config.mjs · `docs/handoffs/**` added to the ignore list, outside the approved seams; a gitignored script there blocked the commit gate · open
-- I2 · player-search.ts · an arrow key doesn't cancel a remembered Enter, so a row arrowed to afterwards opens when the next answer arrives · open
+Open findings (none blocking; O: no findings of its own):
+- I1 · eslint.config.mjs · `docs/handoffs/**` ignored, outside the approved seams · open
+- I2 · player-search.ts · an arrow key doesn't cancel a remembered Enter · open
+- C1/S1 · player-search.ts · the typed-code filter skips Bungie's rows, so with five or more digits Enter could open another code · open
+- C2 · PlayerSearch.tsx · focus stays in the box after a player is opened; a phone keyboard may stay up (inferred) · open
+- C3/S2 · PlayerSearch.tsx · a scrolling listbox is probably a stray tab stop (inferred) · open
+- S3 · PlayerSearch.tsx · error text lacks the light-theme red used elsewhere · open
+- S5 · CONTEXT.md · the glossary's example name · open
+- S4 · client-api.ts docblock · safe polish · picked
+- S6 · e2e-coverage.md stale to-do · safe polish · picked
+- S7 · player-search.spec.ts `expectStillAtStart` is async for nothing · safe polish · picked
 Follow-up candidates: tick off this component's two warnings on #307 (needs the user's OK)
-Waiting on: nothing
+Waiting on: which findings to fix (I1, I2, C1/S1, C2, C3/S2, S3, S5), and the #307 tick-off
 
 ## Approved seams
 

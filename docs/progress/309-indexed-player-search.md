@@ -3,8 +3,8 @@
 Spec: [#309](https://github.com/agrorithms/destiny-public/issues/309). Builds on #308 (merged).
 
 ### Run state — #309
-Path full · UI yes · base main @ 9a4209f · models: defaults · pass: finish (in progress)
-Suite: pass @ e841362 (e2e 284, visual:check 86, no overflow) · Mutation: re-run in progress
+Path full · UI yes · base main @ 9a4209f · models: defaults · pass: done
+Suite: pass @ e841362 (e2e 284, visual:check 86, no overflow) · Mutation: 100% overall (147/147) @ b419a65
 Decisions:
 - Start (2026-12-24): branch, path and seams approved, with the decisions below.
 - After implement: a first search over 50 ms, when its part of the index isn't in the OS file cache, is accepted.
@@ -183,8 +183,9 @@ them, and `/` and `/leaderboard` load with every asset. Building the new version
 
 ## Mutation
 
-`768bad8` (code as at `7d5ca09`), full run with `--typecheck`: 97.5% overall (154 of 158 scored; 45 compile errors), PASS.
-Two kill loops used, both before the review.
+`b419a65`, full run with `--typecheck`: 100% overall (147 of 147 scored; 45 compile errors, 8 ignored), PASS.
+Before the three approved comments, at `768bad8`, it was 97.5% (154 of 158). The comments work by line, so they also
+leave out four mutants that tests kill.
 
 ## Surviving mutants
 

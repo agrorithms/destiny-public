@@ -46,7 +46,12 @@ export function parseQuery(query: string): ParsedSearchQuery {
  * `npm run backfill-search-names` again, or the stored names no longer match.
  */
 export function toSearchKey(name: string): string {
-    return name;
+    return parseQuery(name).text
+        .toLowerCase()
+        // Lowercasing a capital İ leaves its dot behind as a combining character.
+        .replace(/i\u0307/g, 'i')
+        // Lowercasing writes Σ as ς at the end of a word only, so a name cut short would differ.
+        .replace(/ς/g, 'σ');
 }
 
 export interface NameSearch {
@@ -56,8 +61,11 @@ export interface NameSearch {
     code: string | null;
 }
 
+/** What the local search looks for. Text after a `#` that is no code belongs to the name: `C#dev`. */
 export function parseNameSearch(query: string): NameSearch {
-    return { name: query, code: null };
+    const { text } = parseQuery(query);
+    const [, name, digits] = /^(.*)#(\d*)$/.exec(text) ?? [null, text, ''];
+    return { name: toSearchKey(name), code: digits || null };
 }
 
 /** A player as the search box lists them, whichever search found them. */

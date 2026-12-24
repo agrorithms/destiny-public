@@ -1291,6 +1291,35 @@ export function getFullClearCount(hoursBack: number): number {
     return row.n;
 }
 
+/** A player who finished a Recent Finish. */
+export interface RecentFinisher {
+    membershipId: string;
+    membershipType: number;
+    /** `Name#Code` whenever the Tracker knows both halves. */
+    displayName: string;
+}
+
+/** CONTEXT.md's `Recent Finish`: one finished raid instance, as the Just Finished panel lists it. */
+export interface RecentFinish {
+    instanceId: string;
+    raidName: string;
+    difficulty: Difficulty;
+    /** A Checkpoint Run rather than a Full Clear. */
+    checkpoint: boolean;
+    durationSeconds: number;
+    /** Unix seconds. Can be a little in the future (see {@link FUTURE_ENDED_SKEW_SECONDS}). */
+    endedAt: number;
+    /** Totals over everyone who took part, finishers or not. */
+    kills: number;
+    deaths: number;
+    /** Only the players who finished. */
+    finishers: RecentFinisher[];
+}
+
+export function getRecentFinishes(): RecentFinish[] {
+    return [];
+}
+
 export interface PlayerRecentCompletion {
     instanceId: string;
     raidKey: string | null;

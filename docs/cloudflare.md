@@ -24,6 +24,14 @@ the private scan notes.
 | 4 | active-sessions temp cache | URI Path starts with `/api/active-sessions` | Browser TTL, eligible for cache, Edge TTL |
 | 5 | Aggressive cache for static assets | URI Path ends with `.js`, `.css` or `.png` | Eligible for cache, Edge TTL |
 
+**Pending, to be added when #312 deploys:** a rule like number 3 for `/api/recent-finishes` (the
+homepage's Just Finished panel): URI Path starts with `/api/recent-finishes`, eligible for cache, Edge
+TTL *use cache-control header if present, bypass cache if not*, Browser TTL *override origin, 1 second*.
+Leaving out the Browser TTL gives visitors a copy that lasts 4 hours (`docs/decisions.md`). The origin
+sends `s-maxage=15, stale-while-revalidate=30`, and `no-store` on errors. Until the rule exists the edge
+caches nothing for this path, and each web worker's own 15-second copy is what limits database reads.
+Once it is added, check it with the commands below and move it into the table.
+
 Not covered by any rule, so never cached at the edge: `/player/*` and every other HTML page,
 `/api/analytics/*`, `/api/players/*`, `/api/stats`, `/api/discovery`, `/api/gos10k/*`.
 

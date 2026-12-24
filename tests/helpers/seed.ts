@@ -27,10 +27,10 @@ export { hoursAgo };
  */
 export type SeedMember = string | SeedMemberStats;
 
-/** `characterClass` defaults to 'Warlock'; the stats default to the run-level ones. */
+/** `characterClass` defaults to 'Warlock' and `membershipType` to 3; the stats default to the run-level ones. */
 export type SeedMemberStats = { membershipId: string } & Pick<
     EntryOptions,
-    'kills' | 'deaths' | 'assists' | 'characterClass'
+    'kills' | 'deaths' | 'assists' | 'characterClass' | 'membershipType'
 >;
 
 export interface SeedRunOptions {
@@ -61,6 +61,11 @@ export interface SeedRunOptions {
     kills?: number;
     deaths?: number;
     assists?: number;
+    /**
+     * Unix seconds the Tracker stored the run. SQLite stamps the real time on insert, so a test
+     * that orders by it, or fakes the clock, has to set it. Defaults to that stamp.
+     */
+    foundAt?: number;
 }
 
 export function seedRun(options: SeedRunOptions): void {
@@ -82,6 +87,7 @@ export function seedRun(options: SeedRunOptions): void {
         kills: runKills = 100,
         deaths: runDeaths = 2,
         assists: runAssists = 40,
+        foundAt,
     } = options;
 
     const members = [
@@ -110,7 +116,7 @@ export function seedRun(options: SeedRunOptions): void {
         members.map((member) => ({
             instanceId,
             membershipId: member.membershipId,
-            membershipType: 3,
+            membershipType: member.membershipType ?? 3,
             displayName: `Guardian-${member.membershipId}`,
             bungieGlobalDisplayName: `Guardian-${member.membershipId}`,
             characterClass: member.characterClass ?? 'Warlock',
@@ -123,6 +129,10 @@ export function seedRun(options: SeedRunOptions): void {
             startSeconds,
         }))
     );
+
+    if (foundAt !== undefined) {
+        getDb().prepare('UPDATE pgcrs SET fetched_at = ? WHERE instance_id = ?').run(foundAt, instanceId);
+    }
 }
 
 function toMember(member: SeedMember): SeedMemberStats {

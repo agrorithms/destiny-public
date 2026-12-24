@@ -17,14 +17,15 @@ import { getDb } from './index';
 import { prepareNameWrite } from './search-names';
 import type { PlayerInfo } from '../bungie/types';
 import { CODE_LENGTH, parseNameSearch } from '../bungie/search-mapping';
-import { getAllRaidDefinitions, getHashesWithDifficulty } from '../bungie/manifest';
+import { formatBungieDisplayName } from '../bungie/display-name';
+import { getAllRaidDefinitions, getDifficultyFromHash, getHashesWithDifficulty, getRaidNameFromHash } from '../bungie/manifest';
 import type { Difficulty } from '../bungie/difficulty';
 
 /**
  * Instance-level: the run was entered at the first encounter, finished or not — a Fresh Run
  * (CONTEXT.md). Bungie's fresh-start flag is the only authoritative signal. Read by Raid
- * Activity's sweep (#204) and the Raid Stats Fresh Runs scope (#200), so the two count one
- * population. Aliased `p`, as {@link FULL_CLEAR} is.
+ * Activity's sweep (#204), the Raid Stats Fresh Runs scope (#200) and the Just Finished panel
+ * (#312), so all three agree. Aliased `p`, as {@link FULL_CLEAR} is.
  */
 const FRESH_RUN = 'p.activity_was_started_from_beginning = 1';
 
@@ -1289,6 +1290,134 @@ export function getFullClearCount(hoursBack: number): number {
   `).get(cutoffTimestamp) as { n: number };
 
     return row.n;
+}
+
+/** A player who finished a Recent Finish. */
+export interface RecentFinisher {
+    membershipId: string;
+    membershipType: number;
+    /** `Name#Code` whenever the Tracker knows both halves. */
+    displayName: string;
+}
+
+/** CONTEXT.md's `Recent Finish`: one finished raid instance, as the Just Finished panel lists it. */
+export interface RecentFinish {
+    instanceId: string;
+    raidName: string;
+    difficulty: Difficulty;
+    /**
+     * A Checkpoint Run rather than a Full Clear. A finish the data can't show to be a Full Clear counts
+     * as one, so every Morgeth Pantheon finish does: Bungie never reports a fresh start for it.
+     */
+    checkpoint: boolean;
+    durationSeconds: number;
+    /** Unix seconds. Can be a little in the future (see {@link FUTURE_ENDED_SKEW_SECONDS}). */
+    endedAt: number;
+    /** Totals over everyone who took part, finishers or not. */
+    kills: number;
+    deaths: number;
+    /** Only the players who finished. */
+    finishers: RecentFinisher[];
+}
+
+const RECENT_FINISH_LIMIT = 10;
+
+/** How recently a run must have ended to go above the older ones. */
+const RECENT_FINISH_WINDOW_SECONDS = 1800; // 30 minutes
+
+interface RecentFinishRow {
+    instanceId: string;
+    activityHash: number;
+    fresh: number;
+    durationSeconds: number;
+    endedAt: number;
+}
+
+interface RecentFinishMemberRow {
+    membershipId: string;
+    membershipType: number;
+    completed: number;
+    kills: number;
+    deaths: number;
+    displayName: string | null;
+    bungieGlobalDisplayName: string | null;
+    bungieGlobalDisplayNameCode: number | null;
+}
+
+/**
+ * The latest Recent Finishes, for the homepage's Just Finished panel (#312): those that ended in the
+ * last 30 minutes, then, in whatever places are left, the most recently ended older ones.
+ *
+ * Both reads are bounded by `ended_at`, whichever index the planner picks: one that starts with
+ * `ended_at`, or `idx_pgcrs_raid_ended`, where it reads the same `ended_at` range within each raid in
+ * turn. `fetched_at` has no index and needs none, since one window holds few runs. Plans and times:
+ * docs/progress/312-just-finished-panel.md.
+ */
+export function getRecentFinishes(): RecentFinish[] {
+    const db = getDb();
+    const cutoff = Math.floor(Date.now() / 1000) - RECENT_FINISH_WINDOW_SECONDS;
+
+    const readFinishes = (endedAt: string, order: string, limit: number) => db.prepare(`
+    SELECT
+      p.instance_id as instanceId,
+      p.activity_hash as activityHash,
+      ${FRESH_RUN} as fresh,
+      p.ended_at - p.period as durationSeconds,
+      p.ended_at as endedAt
+    FROM pgcrs p
+    WHERE p.ended_at ${endedAt} ?
+      AND p.completed = 1
+      AND p.raid_key IS NOT NULL
+    ORDER BY ${order}
+    LIMIT ?
+  `).all(cutoff, limit) as RecentFinishRow[];
+
+    // By when they were found, not when they ended: a Full Clear is stored longer after it ends than
+    // a short run, and end-time order would let it miss the list. To order by end time instead, delete
+    // the first term. The rest only settles ties, so that rows can't swap places.
+    const recent = readFinishes('>=', 'p.fetched_at DESC, p.ended_at DESC, p.instance_id DESC', RECENT_FINISH_LIMIT);
+    const older = readFinishes('<', 'p.ended_at DESC, p.instance_id DESC', RECENT_FINISH_LIMIT - recent.length);
+
+    // `players` first for the type as well as the name: only it holds the code, and a report gives
+    // about one finisher in 200 the type 0, which no profile page accepts.
+    const readMembers = db.prepare(`
+    SELECT
+      pp.membership_id as membershipId,
+      COALESCE(pl.membership_type, pp.membership_type) as membershipType,
+      pp.completed as completed,
+      pp.kills as kills,
+      pp.deaths as deaths,
+      COALESCE(pl.display_name, pp.display_name) as displayName,
+      COALESCE(pl.bungie_global_display_name, pp.bungie_global_display_name) as bungieGlobalDisplayName,
+      pl.bungie_global_display_name_code as bungieGlobalDisplayNameCode
+    FROM pgcr_players pp
+    LEFT JOIN players pl ON pl.membership_id = pp.membership_id
+    WHERE pp.instance_id = ?
+    ORDER BY pp.membership_id
+  `);
+
+    return [...recent, ...older].map((row) => toRecentFinish(row, readMembers.all(row.instanceId) as RecentFinishMemberRow[]));
+}
+
+function toRecentFinish(row: RecentFinishRow, members: RecentFinishMemberRow[]): RecentFinish {
+    return {
+        instanceId: row.instanceId,
+        raidName: getRaidNameFromHash(row.activityHash),
+        // A hash in no raid definition is Normal, as in buildRaidFilterClause.
+        difficulty: getDifficultyFromHash(row.activityHash) ?? 'normal',
+        checkpoint: row.fresh !== 1,
+        durationSeconds: row.durationSeconds,
+        endedAt: row.endedAt,
+        kills: members.reduce((total, member) => total + member.kills, 0),
+        deaths: members.reduce((total, member) => total + member.deaths, 0),
+        finishers: members
+            .filter((member) => member.completed === 1)
+            .map((member) => ({
+                membershipId: member.membershipId,
+                membershipType: member.membershipType,
+                displayName: formatBungieDisplayName(member),
+            })),
+    };
 }
 
 export interface PlayerRecentCompletion {

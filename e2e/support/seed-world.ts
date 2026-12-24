@@ -1,5 +1,6 @@
+import { getDb } from '../../src/lib/db';
 import { deleteActiveSessionForPlayer, upsertActiveSession } from '../../src/lib/db/queries';
-import { hoursAgo, seedPlayer, seedRun } from '../../tests/helpers/seed';
+import { hoursAgo, nowSec, seedPlayer, seedRun } from '../../tests/helpers/seed';
 import { DP_EPIC, VOG_MASTER, VOG_NORMAL } from '../../tests/helpers/pgcr-builder';
 import { fixtureRunId } from './fixture-db';
 
@@ -685,5 +686,90 @@ export function endFireteams(options: EndFireteamsOptions): void {
         for (let seat = 0; seat < size; seat++) {
             deleteActiveSessionForPlayer(fireteamMemberId(prefix, fireteam, seat));
         }
+    }
+}
+
+/** One finish on the homepage's Just Finished panel. Player numbers index {@link recentFinisher}. */
+interface RecentFinishFixture {
+    instanceId: string;
+    hash: number;
+    /** The run's length. */
+    seconds: number;
+    checkpoint?: boolean;
+    finishedBy: readonly number[];
+    leftBy?: readonly number[];
+}
+
+/** How many players the Just Finished finishes share. The last six have names of full length. */
+const RECENT_FINISH_PLAYERS = 9;
+
+/** The stats of every member of a Just Finished run, finisher or not. */
+export const RECENT_FINISH_STATS = { kills: 40, deaths: 3 } as const;
+
+/**
+ * Ten finishes in the order the panel lists them (#312), and enough to fill it, so none of the
+ * static world's runs can show beside them. In the first five, which are all a phone shows: a
+ * Master Full Clear with a member who left, a Checkpoint Run, an Epic run, a two-minute solo clear,
+ * and six finishers whose names are as long as a Bungie Name gets.
+ */
+export const RECENT_FINISHES: readonly RecentFinishFixture[] = [
+    { instanceId: '95001', hash: VOG_MASTER, seconds: 3725, finishedBy: [1, 2], leftBy: [3] },
+    { instanceId: '95002', hash: RAID_B.hash, seconds: 754, checkpoint: true, finishedBy: [1, 2, 3] },
+    { instanceId: '95003', hash: DP_EPIC, seconds: 2700, finishedBy: [2] },
+    { instanceId: '95004', hash: RAID_A.hash, seconds: 120, finishedBy: [3] },
+    { instanceId: '95005', hash: LIST_RAID.hash, seconds: 2400, finishedBy: [4, 5, 6, 7, 8, 9] },
+    ...['95006', '95007', '95008', '95009', '95010'].map((instanceId) => ({
+        instanceId, hash: VOG_NORMAL, seconds: 1800, finishedBy: [1],
+    })),
+];
+
+/** A Just Finished player. Bungie Names stop at 26 characters; W is the widest letter. */
+export function recentFinisher(player: number): { membershipId: string; name: string; code: number; displayName: string } {
+    const name = player <= 3 ? `Recent95P${player}` : `Recent95P${player}`.padEnd(26, 'W');
+    // Player 2's code needs its zeros.
+    const code = player === 2 ? 95 : 9500 + player;
+    return { membershipId: `95000000000000${player}`, name, code, displayName: `${name}#${String(code).padStart(4, '0')}` };
+}
+
+/**
+ * Seeds {@link RECENT_FINISHES}, all found now, and ended 4½, 5½, 6½... minutes before the time
+ * returned (Unix seconds). Found together, they are listed latest end first, above the static world's
+ * runs, which were found when the suite started.
+ *
+ * Finished runs count on the leaderboards and in Raid Stats, whose specs assert exact figures, so
+ * whoever calls this calls {@link removeRecentFinishes} when done.
+ */
+export function seedRecentFinishes(): number {
+    const now = nowSec();
+    for (let player = 1; player <= RECENT_FINISH_PLAYERS; player++) {
+        const { membershipId, name, code } = recentFinisher(player);
+        seedPlayer(membershipId, name, code);
+    }
+    RECENT_FINISHES.forEach((finish, index) => {
+        const ids = (players: readonly number[] = []) => players.map((player) => recentFinisher(player).membershipId);
+        seedRun({
+            instanceId: finish.instanceId,
+            activityHash: finish.hash,
+            completedBy: ids(finish.finishedBy),
+            incompleteBy: ids(finish.leftBy),
+            startedFromBeginning: !finish.checkpoint,
+            period: now - 270 - index * 60 - finish.seconds,
+            activityDurationSeconds: finish.seconds,
+            foundAt: now,
+            ...RECENT_FINISH_STATS,
+        });
+    });
+    return now;
+}
+
+/** Removes exactly what {@link seedRecentFinishes} added. No production code deletes a run by id. */
+export function removeRecentFinishes(): void {
+    const db = getDb();
+    for (const { instanceId } of RECENT_FINISHES) {
+        db.prepare('DELETE FROM pgcr_players WHERE instance_id = ?').run(instanceId);
+        db.prepare('DELETE FROM pgcrs WHERE instance_id = ?').run(instanceId);
+    }
+    for (let player = 1; player <= RECENT_FINISH_PLAYERS; player++) {
+        db.prepare('DELETE FROM players WHERE membership_id = ?').run(recentFinisher(player).membershipId);
     }
 }

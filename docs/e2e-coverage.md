@@ -48,6 +48,7 @@ Playwright flows:
 - The site-wide maintenance banner at phone width — during a Maintenance Pause the Bungie message, with `/active-sessions` showing its own maintenance message and no fireteams, and the fireteams listed again on the first fetch after it ends; during a Downtime Cleanup the Tracker's own message, with no mention of Bungie
 - The nav's player search — the Tracker asked 150 ms after the last keystroke and Bungie after 700 ms, on the page's own clock, a Tracked Player found by the start of their name whichever search answers first, only players matching the finished text listed in both response orders, rows that no longer match gone before either search answers, an exact match for earlier text not stopping the next from asking Bungie, the "More players on Bungie" line, "No players found" only once both searches have finished, one search failing with the other still usable and its error readable in the light theme, a code of five digits or more finding nobody without asking Bungie, Enter and the Search button opening only a clear match (never one from the previous list, nobody for a shared Base Name, `Name #1234` read as `Name#1234`), an Enter pressed early opening the player once found and cancelled by typing, Escape, an arrow key, clicking elsewhere or tabbing out, no automatic highlight and a highlight kept on its player as results arrive, the list closed after Escape until the down arrow or typing, the box cleared and no longer focused on opening a player, a scrolling list that is not a Tab stop, the combobox, option and status roles with the active descendant, the highlighted row scrolled into view, and the list at phone width with the longest names
 - The profile page's poll request — a raiding player's id and type posted to `profile-viewed` with no other field than the `poll`/`history` flags, the viewed player's history crawl queued in the same single request (and `poll:false` alone for a player with no raid and no session, `history:false` for an account-wide-private player, nothing at all for one with nothing stored), a private player found through a teammate also naming that teammate (polled, never crawled), a stored session with no live activity still asking, a 429 or a lost request leaving the card as it was, and a viewed raiding player with no row listed on `/active-sessions` after one poll cycle (run in the test process against the fixture Tracker)
+- The homepage's Just Finished panel — a row's raid, Difficulty (left out on Normal), Checkpoint badge, duration, kills and deaths with a member who left counted but not named, the age worked out on the browser's clock with an end time still to come reading "just now", names linking to profiles and the icon to raid.report with the row itself not clickable, five rows at phone width with 26-character names whole, and the panel left out with the rest of the homepage working when the list answers an error or the request is lost
 
 Caveats:
 
@@ -191,7 +192,7 @@ spelled out in the `seedFireteams` docblock in `e2e/support/seed-world.ts`.
 - **One fixture player namespace per spec file *that seeds*.** Specs which seed
   active sessions own a numeric prefix (`81` = active-sessions-cap, `82` =
   player-names, `83` = profile-live-card (was client-write-verify), `84` = profile-roster-names
-  (was client-write-resolve), `85` = players-api-guard (was client-write-guard), `86` = active-sessions-order, `87` = active-sessions-list, `88` = active-sessions-expand, `89` = active-sessions-collapse, `90` = active-sessions-copy, `91` = active-sessions-size, `93` = maintenance-banner, `94` = player-search (players only, no sessions); `92` is the seed world's own activity runs, for `/activity`) applied to both membership ids and display names, so no two specs
+  (was client-write-resolve), `85` = players-api-guard (was client-write-guard), `86` = active-sessions-order, `87` = active-sessions-list, `88` = active-sessions-expand, `89` = active-sessions-collapse, `90` = active-sessions-copy, `91` = active-sessions-size, `93` = maintenance-banner, `94` = player-search (players only, no sessions), `95` = just-finished (finished runs and their players, removed afterwards); `92` is the seed world's own activity runs, for `/activity`) applied to both membership ids and display names, so no two specs
   can collide on the `active_sessions` primary key or produce two players with the
   same rendered `Name#Code`. Read-only specs (`leaderboard`, `theme`) share the
   static world deliberately — there is nothing to collide on, and duplicating the
@@ -3418,3 +3419,30 @@ half is a pin. It was not broken on purpose. The other 30 specs passed with the 
 
 Which players are found, their order, Enter after a full code and the "starts with" narrowing are Vitest's:
 `tests/db/player-search.test.ts` and `src/components/player-search.test.ts`.
+
+## 2026-12-24 — #312 the homepage's Just Finished panel
+
+`e2e/just-finished.spec.ts` — six specs, against the real route and a seeded Tracker. Only the two failure
+specs stub the request. The page's clock is fixed relative to the seeding, so ages are exact.
+
+**Seeding.** Namespace **95**: ten finishes found at the moment of seeding, which puts them above the
+static world's runs and fills the list. They are added in `beforeAll` and deleted in `afterAll`, because
+finished runs count on the leaderboards and in Raid Stats, whose specs assert exact figures. The route keeps
+its answer for 15 seconds, so `beforeAll` waits until the seeded rows are the ones served.
+`e2e/visual.spec.ts` seeds the same ten for the homepage's screenshots only.
+
+**Red run.** All six failed on a build without the panel. The two failure specs stopped at the request, before
+the assertion they are about.
+
+**Bite proof.** Two deliberate breaks in one build, reverted:
+
+| Break | Specs that failed |
+| --- | --- |
+| a failed load keeps the panel on the page | both failure specs, on the panel's absence |
+| names no longer broken anywhere | phone width, a name 61px wider than its box |
+
+### What is still NOT covered
+
+- Which runs are listed, their order and who is named: `tests/routes/recent-finishes.test.ts`.
+- Refreshing (#313) and the messages (#314). Until then the list loads once per visit.
+- The edge cache, which needs the Cloudflare rule recorded as pending in `docs/cloudflare.md`.

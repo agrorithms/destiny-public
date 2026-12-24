@@ -20,21 +20,62 @@ Waiting on: nothing
 ## Files
 
 Commit 1: the shared age text
-- [ ] `src/lib/utils/helpers.ts`, `helpers.test.ts`
-- [ ] `src/app/player/[membershipType]/[membershipId]/PlayerProfileClient.tsx`
+- [x] `src/lib/utils/helpers.ts`, `helpers.test.ts`
+- [x] `src/app/player/[membershipType]/[membershipId]/PlayerProfileClient.tsx`
 
 Commits 2 to 5: the query and the route, one red commit each (which runs and what a row says; order; names and totals; caching)
-- [ ] `tests/helpers/seed.ts` (found time)
-- [ ] `tests/routes/recent-finishes.test.ts`
-- [ ] `src/lib/db/queries.ts`
-- [ ] `src/app/api/recent-finishes/route.ts`
+- [x] `tests/helpers/seed.ts` (found time)
+- [x] `tests/routes/recent-finishes.test.ts`
+- [x] `src/lib/db/queries.ts`
+- [x] `src/app/api/recent-finishes/route.ts`
 
 Commit 6: the panel
-- [ ] `e2e/support/seed-world.ts`, `e2e/just-finished.spec.ts`
-- [ ] `src/components/JustFinished.tsx`, `src/app/page.tsx`
-- [ ] `src/lib/bungie/difficulty.ts`, `src/app/leaderboard/page.tsx` (shared Difficulty labels)
-- [ ] `src/lib/utils/helpers.ts`, `src/components/LeaderboardTable.tsx` (shared raid.report run link)
-- [ ] `e2e/visual.spec.ts`
+- [x] `e2e/support/seed-world.ts`, `e2e/just-finished.spec.ts`
+- [x] `src/components/JustFinished.tsx`, `src/app/page.tsx`
+- [x] `src/lib/bungie/difficulty.ts`, `src/app/leaderboard/page.tsx` (shared Difficulty labels)
+- [x] `src/lib/utils/helpers.ts`, `src/components/LeaderboardTable.tsx` (shared raid.report run link)
+- [x] `e2e/visual.spec.ts`
 
 Commit 7: docs
-- [ ] `CONTEXT.md`, `docs/e2e-coverage.md`, `docs/cloudflare.md`
+- [x] `CONTEXT.md`, `docs/e2e-coverage.md`, `docs/cloudflare.md`
+
+Also touched: `tests/helpers/seed.ts` gained a per-member `membershipType`.
+
+## Red runs and bite proofs
+
+| Chunk | Red |
+|---|---|
+| Age text | 3 of 3 failed on a stub |
+| Which runs count, what a row says | 5 of 5 failed on an empty list |
+| Order and older runs | 4 of 7 failed on end-time order. The other three (an old run found just now, filling in underneath, older runs alone) failed on found order with no 30-minute rule |
+| Who finished, kills and deaths | 4 of 4 failed |
+| Caching and errors | 3 of 3 failed |
+| Playwright | 6 of 6 failed without the panel; two deliberate breaks for the failure specs and the phone width are in `docs/e2e-coverage.md` |
+
+Mutation (`mutate:diff -- c20fa19...HEAD --typecheck`): 100% overall, 55 killed, 0 survived, 0 uncovered,
+24 compile errors, 4 static mutants ignored. One kill loop: the first run left 3 survivors and 1 uncovered,
+killed by three assertions and by moving the found-order sort into the function.
+
+## Query plan and time
+
+Measured by calling `getRecentFinishes()` itself through better-sqlite3 (SQLite 3.51.2), x86, on scratch
+copies of the 2026-12-23 backup: 1.5 GB, 1,184,366 runs. Three reads: recent runs, older runs, and one
+members read for each run listed.
+
+| Case | Statistics | First call | Median of 200 | 95th |
+|---|---|---|---|---|
+| Busy half hour, all 10 recent | as stored (old) | 35.7 ms | 0.82 ms | 1.47 ms |
+| Busy half hour, all 10 recent | fresh `ANALYZE` | 61.3 ms | 0.85 ms | 1.38 ms |
+| Nothing recent, all 10 older | as stored (old) | 6.7 ms | 0.47 ms | 0.56 ms |
+| Nothing recent, all 10 older | fresh `ANALYZE` | 5.1 ms | 0.50 ms | 0.94 ms |
+
+First calls include reading pages from disk, so they vary.
+
+| Read | Plan, old statistics | Plan, fresh `ANALYZE` |
+|---|---|---|
+| Recent | `idx_pgcrs_ended_period_raid_clear (ended_at>?)`, sorted | the same |
+| Older | `idx_pgcrs_ended (ended_at<?)`, ties sorted | `idx_pgcrs_ended_period_raid_clear (ended_at<?)`, ties sorted |
+| Members | `pgcr_players` primary key `(instance_id=?)`, then `players` primary key | the same |
+
+Every plan is bounded by `ended_at`, so nothing is pinned with `INDEXED BY`. A database with no statistics
+uses `idx_pgcrs_ended` for both run reads.

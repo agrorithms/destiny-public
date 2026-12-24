@@ -15,10 +15,10 @@ Decisions:
 - Findings: Morgeth runs keep the Checkpoint badge. Full Clear is a strict criterion: a run the data can't show to be one counts as a Checkpoint Run. Note it in a code comment.
 - Findings: the three candidates below stay follow-ups.
 Open findings:
-- S1 · `queries.ts` `checkpoint` · every Morgeth Pantheon finish gets a Checkpoint badge, because Bungie never reports a fresh start for that raid (0 of 19,090 finishes in 7 days) · declined: the owner keeps the badge; comment only
-- C1 · `e2e/just-finished.spec.ts` · the failure specs open the real leaderboard while the extra runs are seeded, so its cached copy can outlive them; stub `/api/leaderboard` there · picked
-- S3 · `raid-stats-view.ts` · imports `plural` through the Archive page's re-export · picked
-- C2/S2 · `queries.ts` `getRecentFinishes` comment · correct as written (the local Tracker's plan is `idx_pgcrs_raid_ended (ANY(raid_key) AND ended_at>?)`, a bounded skip-scan) but two reviewers misread it; reword, and add that plan to the table below · picked
+- S1 · `queries.ts` `checkpoint` · every Morgeth Pantheon finish gets a Checkpoint badge, because Bungie never reports a fresh start for that raid (0 of 19,090 finishes in 7 days) · declined: the owner keeps the badge; comment added in 36854c6
+- C1 · `e2e/just-finished.spec.ts` · the failure specs open the real leaderboard while the extra runs are seeded, so its cached copy can outlive them; stub `/api/leaderboard` there · fixed in 99e8215
+- S3 · `raid-stats-view.ts` · imports `plural` through the Archive page's re-export · fixed in 36854c6
+- C2/S2 · `queries.ts` `getRecentFinishes` comment · correct as written (the local Tracker's plan is `idx_pgcrs_raid_ended (ANY(raid_key) AND ended_at>?)`, a bounded skip-scan) but two reviewers misread it; reword, and add that plan below · fixed in 36854c6
 Follow-up candidates:
 - Leaderboard profile links, and perhaps the profile page's teammate links, use the `pgcr_players` platform type, which is 0 for about 0.5% of finishers · a separate bug, to be confirmed
 - The 15-second in-process copy in live-stats and this route could share one helper · touches both routes and the boundary differs
@@ -52,6 +52,10 @@ Simplify pass:
 - [x] `plural` moved from `src/app/gos10k/plural-copy.ts` (now a re-export) to `helpers.ts`, and the panel uses it
 - [x] `e2e/support/recent-finishes.ts`: the seed-and-wait step both specs had; unread fixture fields removed
 
+Review fixes:
+- [x] C2, S1, S2, S3: `src/lib/db/queries.ts` (comments), `src/app/activity/raid-stats-view.ts`
+- [x] C1: `e2e/just-finished.spec.ts`
+
 Also touched: `tests/helpers/seed.ts` gained a per-member `membershipType`.
 
 ## Red runs and bite proofs
@@ -65,8 +69,8 @@ Also touched: `tests/helpers/seed.ts` gained a per-member `membershipType`.
 | Caching and errors | 3 of 3 failed |
 | Playwright | 6 of 6 failed without the panel; two deliberate breaks for the failure specs and the phone width are in `docs/e2e-coverage.md` |
 
-Mutation (`mutate:diff -- c20fa19...HEAD --typecheck`): 100% overall, 55 killed, 0 survived, 0 uncovered,
-24 compile errors, 4 static mutants ignored. One kill loop: the first run left 3 survivors and 1 uncovered,
+Mutation (`mutate:diff -- c20fa19...HEAD --typecheck`): 100% overall at 99e8215, 58 killed, 0 survived,
+0 uncovered, 25 compile errors, 4 static mutants ignored. One kill loop, before the simplify pass: the first run left 3 survivors and 1 uncovered,
 killed by three assertions and by moving the found-order sort into the function.
 
 ## Query plan and time
@@ -90,5 +94,10 @@ First calls include reading pages from disk, so they vary.
 | Older | `idx_pgcrs_ended (ended_at<?)`, ties sorted | `idx_pgcrs_ended_period_raid_clear (ended_at<?)`, ties sorted |
 | Members | `pgcr_players` primary key `(instance_id=?)`, then `players` primary key | the same |
 
-Every plan is bounded by `ended_at`, so nothing is pinned with `INDEXED BY`. A database with no statistics
-uses `idx_pgcrs_ended` for both run reads.
+On the local `data/raid-tracker.db` (1,184,444 runs, its own stored statistics) the recent read's plan is
+`SEARCH p USING INDEX idx_pgcrs_raid_ended (ANY(raid_key) AND ended_at>?)`, sorted: a skip-scan, which reads
+the `ended_at` range within each raid in turn, not the whole index. The older read there uses
+`idx_pgcrs_ended_period_raid_clear (ended_at<?)`, ties sorted.
+
+Every plan is bounded by `ended_at`, whether the index starts with it or with the raid, so nothing is pinned
+with `INDEXED BY`. A database with no statistics uses `idx_pgcrs_ended` for both run reads.

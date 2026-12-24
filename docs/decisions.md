@@ -995,7 +995,9 @@ reason to have the workers stopped: creating the two indexes takes the write loc
 
 ### Runbook
 
-Run everything from the app's directory on the box. The site stays up throughout.
+Run everything from the app's directory on the box. The site stays up during the fill. Step 5 is the
+exception: from the end of the build until `web` has restarted, pages may miss some scripts and styles,
+and the restart itself is a short break.
 
 1. **Stop everything that writes names:** `pm2 stop crawler scanner`, and any `npm run discover` that is
    running (`pgrep -af discover`). Don't call `POST /api/discovery` until step 6 is done: the old `web`
@@ -1009,7 +1011,7 @@ Run everything from the app's directory on the box. The site stays up throughout
    ```
 
    It must end with `players left to fill: 0`. If it stops for any reason, run it again: it keeps what it
-   did. Do not go on while any are left. Expect the database to grow by about 110 MB.
+   did. Do not go on while any are left. Expect the database to grow by about 90 MB.
 5. **Build, then restart `web` straight away:** `npm run build && pm2 restart web`
 6. **Fill once more:** `npm run backfill-search-names`. It takes seconds, and picks up anybody the old
    `web` stored in between. It must again end with `players left to fill: 0`.
@@ -1029,7 +1031,8 @@ not in git and doesn't write the new columns: delete it, or run the fill after u
 On a copy of the 2026-12-23 backup: 1,510,130 players, x86, SQLite 3.51.2. **Not a prod estimate:** time
 step 4 on the box and record it here.
 
-- The fill took 37 s with nothing else running, 2.5 s of it adding the columns and indexes. A prototype
-  took 54 s, so expect some spread. A second run, with nothing to change, took 1.6 s.
-- The file grew from 1,528 MB to 1,639 MB.
+- The fill took 28, 28 and 34 s with nothing else running, about 1.5 s of it adding the columns and indexes.
+  With the disk still busy writing another file it took 65 and 99 s. A second run, with nothing to change,
+  took 1.6 s.
+- The file grew from 1,528 MB to 1,619 MB.
 - Search times, before and after, are in `docs/progress/309-indexed-player-search.md`.

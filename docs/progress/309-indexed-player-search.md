@@ -36,7 +36,8 @@ Waiting on: nothing
    Exact names first. Platform Names are ignored once a code is typed. To keep this fast the code is a
    third column of the first index: `(search_name, last_seen_at, bungie_global_display_name_code)`.
    This is an approved change to the ticket's schema. The second index is
-   `(search_platform_name, last_seen_at)`.
+   `(search_platform_name, last_seen_at) WHERE search_platform_name IS NOT NULL`: 894,113 of 1,510,130
+   players have NULL there, and no search asks for them (approved after the review).
 2. The shared helper does more than ignore case: it also applies `parseQuery`'s trimming and `#` spacing
    to stored names, treats final sigma `ς` as `σ`, and lowercases `İ` to plain `i`. `ı` stays separate.
    Displayed names don't change.
@@ -101,6 +102,13 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
    - [x] `src/components/player-search.ts`: the server's answer is no longer filtered by code again
    - [x] `scripts/lib/args.ts` (new), `e2e/support/clock.ts` (new), `tests/helpers/scanner-position.ts` (new):
      helpers that were written out more than once
+9. Review fixes
+   - [x] O1 `middleware.ts`, `tests/middleware.test.ts` (new)
+   - [x] C1, C2, C3, Q2 `src/app/api/players/search/route.ts`, `src/lib/bungie/search-mapping.ts`,
+     `src/components/player-search.ts`, and their tests
+   - [x] Q1 `src/lib/db/schema.ts`, `tests/db/player-search-index.test.ts`; fill time and size measured again
+   - [x] S1 `tests/db/player-search.test.ts`; S2 `scripts/backfill-player-names.ts`, `tests/db/player-name-writers.test.ts`
+   - [x] S3 `docs/decisions.md`; S4 `src/lib/db/search-names.ts`; S5 `src/components/player-search.ts` and its test
 
 ## Red runs
 
@@ -112,9 +120,16 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
 | The fill | 5 of 5 (typed stubs) | `bf82ee6` |
 | The browser's rules | 6 of 84: starts with, no Platform Names after a code, the shared helper in three places, Enter after a full code | `4b71172` |
 | The delay (Playwright) | 1 of 31: the Tracker asked 100 ms late | `371471e` |
+| O1: 90 searches a minute | 1 of 1: refused from the 31st | `226944b` |
+| C1, C2, C3, Q2 | 7 of 209, one or more for each | `946554f` |
+| Q1, S2 | 6 of 49: the index is not partial; five of the eight bad values | `026c5fe` |
 
 Simplify moved the browser's code tests from the server's answer to the rows kept while it is awaited. Bite
 proof: without the code check in `matchesText`, 4 of 73 fail; without the limit in `isTypedCodeTooLong`, 3.
+
+Review fixes, bite proof for S1 (the app was already right): with a player who has no Base Name stored under
+their Platform Name only, both of its cases fail. The plan tests now run with no statistics, with ones older
+than the indexes, as on prod, and with fresh ones; they passed before the index became partial and after.
 
 Tests added after the code, to kill mutants or pin what stays: stopping once the limit is reached, the stored
 columns, a write that matches no player, and the scanner's and bulk discovery's code and platform checks.
@@ -154,7 +169,10 @@ the user accepted it.
 Plans: every statement picks its rows from a covering index and reads only those, with the backup's own
 `sqlite_stat1`, with none, and after a fresh `ANALYZE` of the copy.
 
-Fill: 37 s, 2.5 s of it columns and indexes; second run 1.6 s with 0 changes; +110.6 MB.
+Fill, with the partial index of the review fixes: 28, 28 and 34 s, about 1.5 s of it columns and indexes;
+second run 1.6 s with 0 changes; +90.2 MB. The two indexes are 45.0 and 16.8 MB just after the fill. Before
+the index was partial: 37 s, +110.6 MB. The searches of the first table, run again with it, are the same to
+within 0.8 ms.
 
 The base commit's build, serving a filled copy: a full Bungie Name finds its player, the player's page names
 them, and `/` and `/leaderboard` load with every asset. Building the new version under it: see the runbook in
@@ -172,7 +190,7 @@ undetected; two kill loops.
 ## Local check steps (for the PR)
 
 1. Stop any local crawler and scanner, then `npm run backfill-search-names`. It ends with
-   `players left to fill: 0`, after about a minute, and adds about 110 MB to `data/raid-tracker.db`.
+   `players left to fill: 0`, after about a minute, and adds about 90 MB to `data/raid-tracker.db`.
 2. `npm run dev`, open http://localhost:3000. Type the start of a Tracked Player's name: they appear almost
    as soon as you stop. Type a middle part of the name: they don't.
 3. Type a name with `#` and one digit of the code: only codes that start with it are listed.

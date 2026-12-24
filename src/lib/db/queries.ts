@@ -17,7 +17,7 @@ import { getDb } from './index';
 import { prepareNameWrite } from './search-names';
 import type { PlayerInfo } from '../bungie/types';
 import { CODE_LENGTH, parseNameSearch } from '../bungie/search-mapping';
-import { getAllRaidDefinitions, getHashesWithDifficulty } from '../bungie/manifest';
+import { getAllRaidDefinitions, getDifficultyFromHash, getHashesWithDifficulty, getRaidNameFromHash } from '../bungie/manifest';
 import type { Difficulty } from '../bungie/difficulty';
 
 /**
@@ -1316,8 +1316,47 @@ export interface RecentFinish {
     finishers: RecentFinisher[];
 }
 
+const RECENT_FINISH_LIMIT = 10;
+
+interface RecentFinishRow {
+    instanceId: string;
+    activityHash: number;
+    startedFromBeginning: number;
+    durationSeconds: number;
+    endedAt: number;
+}
+
+/** The latest Recent Finishes, for the homepage's Just Finished panel (#312). */
 export function getRecentFinishes(): RecentFinish[] {
-    return [];
+    const db = getDb();
+
+    const rows = db.prepare(`
+    SELECT
+      p.instance_id as instanceId,
+      p.activity_hash as activityHash,
+      p.activity_was_started_from_beginning as startedFromBeginning,
+      p.ended_at - p.period as durationSeconds,
+      p.ended_at as endedAt
+    FROM pgcrs p
+    WHERE p.ended_at IS NOT NULL
+      AND p.completed = 1
+      AND p.raid_key IS NOT NULL
+    ORDER BY p.ended_at DESC
+    LIMIT ?
+  `).all(RECENT_FINISH_LIMIT) as RecentFinishRow[];
+
+    return rows.map((row) => ({
+        instanceId: row.instanceId,
+        raidName: getRaidNameFromHash(row.activityHash),
+        // A hash in no raid definition is Normal, as in buildRaidFilterClause.
+        difficulty: getDifficultyFromHash(row.activityHash) ?? 'normal',
+        checkpoint: row.startedFromBeginning !== 1,
+        durationSeconds: row.durationSeconds,
+        endedAt: row.endedAt,
+        kills: 0,
+        deaths: 0,
+        finishers: [],
+    }));
 }
 
 export interface PlayerRecentCompletion {

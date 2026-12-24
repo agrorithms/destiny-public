@@ -1,0 +1,39 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { NextRequest } from 'next/server';
+import { GET } from '@/app/api/players/search/route';
+import { resetTestDb } from '../helpers/db';
+import { seedPlayer } from '../helpers/seed';
+
+/**
+ * `GET /api/players/search`: spaces around `#` are ignored (#308), and the answer keeps the shape
+ * other callers rely on. Which players match, and in what order, is #309's.
+ */
+const PLAYER_ID = '4611686018489490001';
+
+async function search(query: string) {
+    const response = await GET(new NextRequest(`http://localhost:3100/api/players/search?query=${encodeURIComponent(query)}`));
+    expect(response.status).toBe(200);
+    return response.json();
+}
+
+beforeEach(() => {
+    resetTestDb();
+    seedPlayer(PLAYER_ID, 'SpacedOut', 7);
+});
+
+describe('GET /api/players/search', () => {
+    it.each(['SpacedOut#0007', 'SpacedOut #0007', 'SpacedOut# 0007'])('finds the player named by %j as an exact match', async (query) => {
+        expect(await search(query)).toEqual({
+            query,
+            results: [{
+                membershipId: PLAYER_ID,
+                membershipType: 3,
+                displayName: 'SpacedOut#0007',
+                baseName: 'SpacedOut',
+                secondaryDisplayName: 'SpacedOut',
+                isExactFullMatch: true,
+                isExactNameMatch: true,
+            }],
+        });
+    });
+});

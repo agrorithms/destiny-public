@@ -11,6 +11,8 @@ import type {
 export const VALID_MEMBERSHIP_TYPES = new Set([1, 2, 3, 5, 6]);
 
 export interface ParsedSearchQuery {
+    /** The typed text with outer spaces, and spaces around the `#`, removed. */
+    text: string;
     baseName: string;
     partialCode: string | null;
     exactCode: number | null;
@@ -21,7 +23,7 @@ export function parseQuery(query: string): ParsedSearchQuery {
     const hashIndex = trimmed.indexOf('#');
 
     if (hashIndex === -1) {
-        return { baseName: trimmed, partialCode: null, exactCode: null };
+        return { text: trimmed, baseName: trimmed, partialCode: null, exactCode: null };
     }
 
     const baseName = trimmed.slice(0, hashIndex).trim();
@@ -29,7 +31,7 @@ export function parseQuery(query: string): ParsedSearchQuery {
     const partialCode = /^\d{1,3}$/.test(suffix) ? suffix : null;
     const exactCode = /^\d{4}$/.test(suffix) ? parseInt(suffix, 10) : null;
 
-    return { baseName, partialCode, exactCode };
+    return { text: trimmed, baseName, partialCode, exactCode };
 }
 
 function isValidMembership(member: DestinyUserSearchMembership): boolean {

@@ -105,8 +105,8 @@ export async function recordSearchTimes(page: Page): Promise<() => Promise<SentS
 }
 
 export async function drivePlayerSearch(page: Page): Promise<PlayerSearchDriver> {
-    // A client address per test, for the middleware's 30 searches a minute per address: this
-    // file searches more often than one visitor would. 198.51.100.0/24 is reserved for
+    // A client address per test, for the middleware's limit of 90 searches a minute per address:
+    // this file searches more often than one visitor would. 198.51.100.0/24 is reserved for
     // documentation; .91 is active-sessions-size.spec.ts's. The worker's pid keeps a worker
     // restarted after a failure off the addresses the last one used.
     await page.setExtraHTTPHeaders({ 'x-forwarded-for': `198.51.100.94-${process.pid}-${++clients}` });

@@ -3361,7 +3361,7 @@ Reverted; green on the new build, with the three specs that use the `serveMainte
 local search reaches the real server and Bungie is stubbed at the network. Either can be held per search
 text and released by the spec, so response order is chosen, not timed. The file seeds players only, under
 namespace **94**, and `seedStaticWorld` is unchanged. Each test sends its own `x-forwarded-for`: the
-middleware allows 30 searches a minute per address, and this file makes more.
+middleware limits searches per minute per address (30 then, 90 since #309), and this file makes more.
 
 **Red runs.** The two screen reader specs failed on the old box, which had no roles. The roles were then
 added on their own, so that the other 22 would fail for their own reasons: 20 did. Two passed: a finished

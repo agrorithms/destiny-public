@@ -4,7 +4,7 @@ Spec: [#309](https://github.com/agrorithms/destiny-public/issues/309). Builds on
 
 ### Run state — #309
 Path full · UI yes · base main @ 9a4209f · models: defaults · pass: implement (in progress)
-Suite: not run · Mutation: not run
+Suite: not run · Mutation: 99.3% overall (136/137) @ f98f166
 Decisions:
 - Start (2026-12-24): branch, path and seams approved, with the decisions below.
 Open findings: none
@@ -136,8 +136,8 @@ them, and `/` and `/leaderboard` load with every asset. Building the new version
 
 ## Mutation
 
-`5cf38d5`, full run with `--typecheck`: 97.8% overall (134 of 137 scored; 40 compile errors). The two survivors
-in `snowball-concurrent.ts` got tests afterwards.
+`f98f166`, full run with `--typecheck`: 99.3% overall (136 of 137 scored; 40 compile errors). The first run had 18
+undetected; two kill loops.
 
 ## Surviving mutants
 

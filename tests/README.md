@@ -151,7 +151,8 @@ tests/
 ├── helpers/             builders, seeding, db access — SHARED with e2e/
 ├── routes/              API route handlers called directly, against the test db
 ├── scanner/             the PGCR scanner's real loop, against the test db
-├── scripts/             pure logic from scripts/ (Vitest's include has no scripts/)
+├── scripts/             pure logic from scripts/ (Vitest's include has no scripts/), and whole scripts,
+│                        run by importing them (run-script.ts)
 └── setup/               global setup: db path, network guard
 src/**/*.test.ts         pure-logic tests, next to what they cover
 e2e/**/*.spec.ts         Playwright browser tests (different runner)

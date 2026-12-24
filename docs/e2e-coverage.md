@@ -46,7 +46,7 @@ Playwright flows:
 - The `/activity` Scope links — All / Fresh / Full Clears each setting `?scope=` (left out for All) and redrawing the total line, each link's tooltip and the intro following the scope, the scope surviving a range switch, a reload and a raid pick, picked raids surviving a scope switch, an unreadable or repeated scope read as All Attempts with no redirect, the default raids following the scope, a raid estimated under All with no estimate under Full Clears and the note naming it, the links with JavaScript off, and both rows of links at phone width
 - The `/activity` Raid Stats tab — the Raids in Progress | Raid Stats strip with `?view=stats` held across a reload and an unreadable or repeated view showing the chart, the range and scope links keeping the tab, the raids dropped on a tab switch and a stats link with raids redirected clean (also with JavaScript off), a scope switch moving KDA and Classes and leaving Clear Time alone, the too-few card, the 30-day line replacing the scope links under every scope with the chart tab keeping the scope, maintenance on a cold 24-hour stats tab through `withDbQuiesced` (first in its file, and it says so if not), a warm tab with JavaScript off in the first HTML with no skeleton, at 7 days and at 30 days with its Full Clears only line, and the strip and a card at 360px, with the empty state proven in Vitest only
 - The site-wide maintenance banner at phone width — during a Maintenance Pause the Bungie message, with `/active-sessions` showing its own maintenance message and no fireteams, and the fireteams listed again on the first fetch after it ends; during a Downtime Cleanup the Tracker's own message, with no mention of Bungie
-- The nav's player search — a Tracked Player found by the start of their name whichever search answers first, only players matching the finished text listed in both response orders, rows that no longer match gone before either search answers, an exact match for earlier text not stopping the next from asking Bungie, the "More players on Bungie" line, "No players found" only once both searches have finished, one search failing with the other still usable and its error readable in the light theme, a code of five digits or more finding nobody without asking Bungie, Enter and the Search button opening only a clear match (never one from the previous list, nobody for a shared Base Name, `Name #1234` read as `Name#1234`), an Enter pressed early opening the player once found and cancelled by typing, Escape, an arrow key, clicking elsewhere or tabbing out, no automatic highlight and a highlight kept on its player as results arrive, the list closed after Escape until the down arrow or typing, the box cleared and no longer focused on opening a player, a scrolling list that is not a Tab stop, the combobox, option and status roles with the active descendant, the highlighted row scrolled into view, and the list at phone width with the longest names
+- The nav's player search — the Tracker asked 150 ms after the last keystroke and Bungie after 700 ms, on the page's own clock, a Tracked Player found by the start of their name whichever search answers first, only players matching the finished text listed in both response orders, rows that no longer match gone before either search answers, an exact match for earlier text not stopping the next from asking Bungie, the "More players on Bungie" line, "No players found" only once both searches have finished, one search failing with the other still usable and its error readable in the light theme, a code of five digits or more finding nobody without asking Bungie, Enter and the Search button opening only a clear match (never one from the previous list, nobody for a shared Base Name, `Name #1234` read as `Name#1234`), an Enter pressed early opening the player once found and cancelled by typing, Escape, an arrow key, clicking elsewhere or tabbing out, no automatic highlight and a highlight kept on its player as results arrive, the list closed after Escape until the down arrow or typing, the box cleared and no longer focused on opening a player, a scrolling list that is not a Tab stop, the combobox, option and status roles with the active descendant, the highlighted row scrolled into view, and the list at phone width with the longest names
 - The profile page's poll request — a raiding player's id and type posted to `profile-viewed` with no other field than the `poll`/`history` flags, the viewed player's history crawl queued in the same single request (and `poll:false` alone for a player with no raid and no session, `history:false` for an account-wide-private player, nothing at all for one with nothing stored), a private player found through a teammate also naming that teammate (polled, never crawled), a stored session with no live activity still asking, a 429 or a lost request leaving the card as it was, and a viewed raiding player with no row listed on `/active-sessions` after one poll cycle (run in the test process against the fixture Tracker)
 
 Caveats:
@@ -281,7 +281,7 @@ Nothing here was attempted. It was scoped out, not found to be hard.
 8. **Everything else from the session's shortlist**: API error and empty states,
    ~~`BungieMaintenanceAlert`~~ (done, #9043: now `MaintenanceBanner`), freshness
    timestamps re-rendering (via Playwright's clock API), calm updates on `/active-sessions`, ~~`PlayerSearch`
-   debounce~~ (done, #308: `player-search.spec.ts`, except the delays themselves), admin
+   debounce~~ (done, #308 and #309: `player-search.spec.ts`), admin
    auth, a mobile-viewport pass, the OG image route, an accessibility smoke pass
    (`RaidMultiSelect` is a known first finding — see §4).
 
@@ -3402,6 +3402,19 @@ one, so the phone spec also calls `expectNoElementOverflow` on the list.
 
 - Bungie's real answers. Its public key refuses localhost, so on this machine only the local half can be
   tried by hand.
-- The 250 ms and 700 ms delays themselves: the specs wait for requests and don't time them.
-- Which players the local search returns, and in what order (#309).
+- ~~The delays themselves~~, and ~~which players the local search returns, and in what order~~ (done, #309:
+  the delays below, the matching in `tests/db/player-search.test.ts`).
 - A real screen reader. The specs check roles and attributes, not what is announced.
+
+## 2026-12-24 — #309 the player search's delays
+
+`e2e/player-search.spec.ts` — one more spec (31). The page's clock is paused and moved by the spec, and an
+init script around `fetch` notes the page's time as each search is sent, so the check is exact and nothing
+really waits: the Tracker at 150 ms after the last keystroke, Bungie at 700 ms. A pause of 100 ms in the
+middle of the typing must not count.
+
+**Red run.** Against the old 250 ms the Tracker's time was 100 ms late and Bungie's was right, so the 700 ms
+half is a pin. It was not broken on purpose. The other 30 specs passed with the old delay and the new one.
+
+Which players are found, their order, Enter after a full code and the "starts with" narrowing are Vitest's:
+`tests/db/player-search.test.ts` and `src/components/player-search.test.ts`.

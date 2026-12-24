@@ -62,7 +62,8 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
 3. The other four writers, red then green
    - [x] `tests/db/player-name-writers.test.ts` (new)
    - [x] `src/lib/scanner/index.ts`, `src/lib/discovery/snowball-concurrent.ts`
-   - [x] `scripts/discover.ts`, `scripts/cleanup/backfill-player-names.ts`
+   - [x] `scripts/discover.ts`, `scripts/cleanup/backfill-player-names.ts` (gitignored: changed on this
+     machine only, and its three tests skip where the file is missing, CI included)
 4. The fill, red then green
    - [x] `tests/scripts/backfill-search-names.test.ts` (new)
    - [x] `src/lib/db/search-names.ts`, `scripts/backfill-search-names.ts` (new), `package.json`
@@ -73,7 +74,81 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
    - [x] `e2e/player-search.spec.ts`, `e2e/support/player-search.ts`
    - [x] `src/components/PlayerSearch.tsx`
 7. Proofs and docs
-   - [ ] `mutate:diff`
-   - [ ] measured criteria, on a scratch copy
-   - [ ] `docs/decisions.md`: the runbook
-   - [ ] `docs/e2e-coverage.md`
+   - [x] `mutate:diff`
+   - [x] measured criteria, on a scratch copy
+   - [x] `docs/decisions.md`: the runbook
+   - [x] `docs/e2e-coverage.md`
+
+## Red runs
+
+| What | Red | Commit |
+| --- | --- | --- |
+| `toSearchKey`, `parseNameSearch` | 16 of 16 new (typed stubs) | `8571481` |
+| The search, its plan and the route | 23 of 35, against the old search | `8bec8fd` |
+| The five writers | 21 of 21, with the search on the new columns and no writer filling them; 28 of the 35 above too | `f433548` |
+| The fill | 5 of 5 (typed stubs) | `bf82ee6` |
+| The browser's rules | 6 of 84: starts with, no Platform Names after a code, the shared helper in three places, Enter after a full code | `4b71172` |
+| The delay (Playwright) | 1 of 31: the Tracker asked 100 ms late | `371471e` |
+
+Tests added after the code, to kill mutants or pin what stays: stopping once the limit is reached, the stored
+columns, a write that matches no player, and the scanner's and bulk discovery's code and platform checks.
+
+## Measured
+
+Copies of the 2026-12-23 backup (1,510,130 players), x86, SQLite 3.51.2, limit 10, nothing else running,
+7 calls each. "Before" is the base commit's source, "after" is `5cf38d5`. Milliseconds.
+
+| Search | Before, median | After, median |
+|---|---|---|
+| `s` | 308 | 0.1 (ten players are named exactly that, so it stops there) |
+| `s`, limit 300, so that the longer names are read | | 10 |
+| `th` | 279 | 1.7 |
+| `shadow` | 256 | 0.1 |
+| `shadow#9912` | 497 | 0.3 |
+| `s#9` | 490 | 7.1 |
+| `th#9` | 487 | 1.4 |
+| `zzqqxx`, no match | 1,045 | 0.1 |
+| a full Bungie Name | 1,289 | 0.1 |
+
+Every letter and digit alone, with `#9` and with `#1234`, at limit 20: the slowest median is `s#9`, 7.4 ms.
+
+**The first search of a prefix after its part of the index has left the OS file cache is slower.** With the
+file evicted before each run:
+
+| Search | Before | After |
+|---|---|---|
+| `th` | 417 | **60** |
+| `s#9` | 651 | **219** |
+| `s`, limit 300 | | **312** |
+| `zzqqxx` | 1,253 | 4 |
+
+The next search of the same prefix is back to the table above. This is over the 50 ms rule, so it is a
+question for the user.
+
+Plans: every statement picks its rows from a covering index and reads only those, with the backup's own
+`sqlite_stat1`, with none, and after a fresh `ANALYZE` of the copy.
+
+Fill: 37 s, 2.5 s of it columns and indexes; second run 1.6 s with 0 changes; +110.6 MB.
+
+The base commit's build, serving a filled copy: a full Bungie Name finds its player, the player's page names
+them, and `/` and `/leaderboard` load with every asset. Building the new version under it: see the runbook in
+`docs/decisions.md`. **That changes the ticket's order: fill, then build, then restart.**
+
+## Mutation
+
+`5cf38d5`, full run with `--typecheck`: 97.8% overall (134 of 137 scored; 40 compile errors). The two survivors
+in `snowball-concurrent.ts` got tests afterwards.
+
+## Surviving mutants
+
+- `src/lib/scanner/index.ts:268`, condition to `true`: prepares the statements again on every call. Equivalent.
+
+## Local check steps (for the PR)
+
+1. Stop any local crawler and scanner, then `npm run backfill-search-names`. It ends with
+   `players left to fill: 0`, after about a minute, and adds about 110 MB to `data/raid-tracker.db`.
+2. `npm run dev`, open http://localhost:3000. Type the start of a Tracked Player's name: they appear almost
+   as soon as you stop. Type a middle part of the name: they don't.
+3. Type a name with `#` and one digit of the code: only codes that start with it are listed.
+4. Type the start of a name with somebody's whole code and press Enter: nothing opens. Finish the name and
+   press Enter: their page opens.

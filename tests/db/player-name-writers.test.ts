@@ -18,15 +18,15 @@ const PLAYER = '4611686018490900001';
 const SEED = '4611686018490900002';
 
 /** The names Bungie sends. One left out is missing from the answer. */
-interface Names { base?: string; code?: number; platform?: string }
+interface Names { base?: string; code?: number; platform?: string; membershipType?: number }
 
 const found = (name: string) => searchPlayersByName(name).map((row) => row.membershipId);
 
 let nextInstance = 17_000_000_000;
 
 /** A raid with the player in it, as Bungie reports it. */
-function raidWith({ base, code, platform }: Names, instanceId: string) {
-    const entry = buildEntry({ membershipId: PLAYER, bungieGlobalDisplayName: base ?? null, bungieGlobalDisplayNameCode: code ?? null, displayName: platform });
+function raidWith({ base, code, platform, membershipType }: Names, instanceId: string) {
+    const entry = buildEntry({ membershipId: PLAYER, membershipType, bungieGlobalDisplayName: base ?? null, bungieGlobalDisplayNameCode: code ?? null, displayName: platform });
     if (platform === undefined) delete (entry.player.destinyUserInfo as { displayName?: string }).displayName;
     return buildPGCR({ instanceId, entries: [entry] });
 }
@@ -166,6 +166,21 @@ describe.each([
         await write({});
         expect(found('skylark')).toEqual([PLAYER]);
         expect(found('steamy')).toEqual([PLAYER]);
+    });
+});
+
+describe.each([
+    ["the scanner's upsert", scan],
+    ['bulk discovery', discoverInBulk],
+])('%s', (_, write) => {
+    it('stores the code, so the player is found by their full Bungie Name', async () => {
+        await write({ base: 'Skylark', code: 1234, platform: 'steamy' });
+        expect(found('skylark#1234')).toEqual([PLAYER]);
+    });
+
+    it('stores nobody from a platform the Tracker does not know', async () => {
+        await write({ base: 'Skylark', code: 1234, membershipType: 254 });
+        expect(found('skylark')).toEqual([]);
     });
 });
 

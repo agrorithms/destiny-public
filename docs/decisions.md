@@ -969,3 +969,66 @@ files next to the database, `data/maintenance-state.json` and `data/maintenance-
 6. **Start the workers again,** including any that PM2 marked `errored`:
    `pm2 restart crawler scanner`, then `pm2 ls`. The web app needs no restart: it checks the state file
    on every database access.
+
+---
+
+## 2026-12-24 — Player search reads two filled columns; how to fill them on prod (#309)
+
+The local player search used to scan all of `players` up to three times per request. It now reads
+`search_name` and `search_platform_name`, which every writer of a name keeps up to date
+(`src/lib/db/search-names.ts`). The columns and their indexes are added when the database is first
+opened, but players already stored have to be filled once, by `npm run backfill-search-names`.
+
+**Until a player is filled, the new version can't find them.** So the fill comes before `web` restarts.
+The old `web` ignores the new columns, and keeps its own search working while the fill runs.
+
+### Building while the old `web` runs is not quite safe
+
+Tested with `next start` serving the version before #309 while the new one was built in the same
+directory. During the build nothing failed. Once it finished, the old server still answered every page,
+the search and a player's page, but 2 of the 12 or 13 scripts and styles each page asks for were gone
+(404), because `next build` replaces `.next` in place. That lasts until `web` restarts. So fill
+**first**, which needs only the new source, then build, then restart at once.
+
+A build also opens the Tracker and applies the new schema, to render the share cards. That is one more
+reason to have the workers stopped: creating the two indexes takes the write lock for a few seconds.
+
+### Runbook
+
+Run everything from the app's directory on the box. The site stays up throughout.
+
+1. **Stop everything that writes names:** `pm2 stop crawler scanner`, and any `npm run discover` that is
+   running (`pgrep -af discover`). Don't call `POST /api/discovery` until step 6 is done: the old `web`
+   would store players without the new columns.
+2. **Take a backup:** `npx tsx scripts/backup-db.ts`. If today's file already exists, move it aside first.
+3. **Get the new source,** without building: `git pull`. The running `web` doesn't read it.
+4. **Fill,** inside `tmux` or `screen`:
+
+   ```bash
+   time npm run backfill-search-names
+   ```
+
+   It must end with `players left to fill: 0`. If it stops for any reason, run it again: it keeps what it
+   did. Do not go on while any are left. Expect the database to grow by about 110 MB.
+5. **Build, then restart `web` straight away:** `npm run build && pm2 restart web`
+6. **Fill once more:** `npm run backfill-search-names`. It takes seconds, and picks up anybody the old
+   `web` stored in between. It must again end with `players left to fill: 0`.
+7. **Start the workers:** `pm2 start crawler scanner`, then `pm2 ls`.
+8. **Check:** search the site for the start of a name, and for a full `Name#1234`.
+
+Don't run `ANALYZE` for this. The search uses its indexes with prod's old statistics, with none, and with
+fresh ones.
+
+**Going back to the old version** needs nothing done to the database. It renames players without touching
+the new columns, so when going forward again, start from step 1. The same holds for any older copy of
+`scripts/cleanup/backfill-player-names.ts` (that directory is not in git): run the fill after using one.
+
+### Measured
+
+On a copy of the 2026-12-23 backup: 1,510,130 players, x86, SQLite 3.51.2. **Not a prod estimate:** time
+step 4 on the box and record it here.
+
+- The fill took 37 s with nothing else running, 2.5 s of it adding the columns and indexes. A prototype
+  took 54 s, so expect some spread. A second run, with nothing to change, took 1.6 s.
+- The file grew from 1,528 MB to 1,639 MB.
+- Search times, before and after, are in `docs/progress/309-indexed-player-search.md`.

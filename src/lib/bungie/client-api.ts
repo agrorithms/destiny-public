@@ -149,13 +149,19 @@ export async function fetchLinkedProfilesClient(
     return response.Response;
 }
 
+export interface BungiePlayerSearch {
+    players: PlayerInfo[];
+    /** Bungie has further pages of this search. Only the first is ever read. */
+    hasMore: boolean;
+}
+
 /**
  * Search Bungie for a player by Bungie name. Mirrors the (now-removed) server fallback:
  * exact lookup when a full 4-digit code is given, prefix search otherwise.
  */
-export async function searchBungiePlayerClient(query: string): Promise<PlayerInfo[]> {
+export async function searchBungiePlayerClient(query: string): Promise<BungiePlayerSearch> {
     const parsed = parseQuery(query);
-    if (!parsed.baseName || parsed.baseName.length < 3) return [];
+    if (!parsed.baseName || parsed.baseName.length < 3) return { players: [], hasMore: false };
 
     if (parsed.exactCode !== null) {
         const url = BungieEndpoints.searchDestinyPlayerByBungieName(-1);
@@ -164,7 +170,7 @@ export async function searchBungiePlayerClient(query: string): Promise<PlayerInf
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ displayName: parsed.baseName, displayNameCode: parsed.exactCode }),
         });
-        return mapExactSearchResponseToPlayers(response);
+        return { players: mapExactSearchResponseToPlayers(response), hasMore: false };
     }
 
     const url = BungieEndpoints.searchByGlobalName(0);
@@ -173,5 +179,8 @@ export async function searchBungiePlayerClient(query: string): Promise<PlayerInf
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ displayNamePrefix: parsed.baseName }),
     });
-    return filterByPartialCode(mapGlobalSearchResponseToPlayers(response), parsed);
+    return {
+        players: filterByPartialCode(mapGlobalSearchResponseToPlayers(response), parsed),
+        hasMore: false,
+    };
 }

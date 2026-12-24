@@ -145,7 +145,7 @@ export default function PlayerSearch() {
             try {
                 // Query Bungie directly from the browser (public key) instead of the server,
                 // so user search traffic never consumes the server's API budget.
-                const players = await searchBungiePlayerClient(trimmed);
+                const { players } = await searchBungiePlayerClient(trimmed);
                 if (cancelled) return;
                 if (requestId !== fallbackRequestSeqRef.current || trimmed !== trimmedRef.current) return;
                 if (requestOrder < latestAppliedRequestRef.current) return;

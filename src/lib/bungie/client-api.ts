@@ -181,6 +181,6 @@ export async function searchBungiePlayerClient(query: string): Promise<BungiePla
     });
     return {
         players: filterByPartialCode(mapGlobalSearchResponseToPlayers(response), parsed),
-        hasMore: false,
+        hasMore: !Array.isArray(response.Response) && response.Response?.hasMore === true,
     };
 }

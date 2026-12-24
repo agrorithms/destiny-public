@@ -3,8 +3,8 @@
 Spec: [#308](https://github.com/agrorithms/destiny-public/issues/308). Out of scope: #309.
 
 ### Run state — #308
-Path full · UI yes · base main @ 14ad04c · models: defaults · pass: re-review done, stopped on C4 and C5; fix done @ 1ad0493; review done; simplify done @ 23c2e5e
-Suite: pass @ 954922a (e2e 283, visual:check 86) · Mutation: 100% overall (232/232) @ 954922a
+Path full · UI yes · base main @ 14ad04c · models: defaults · pass: done; fix done @ 1ad0493; review done; simplify done @ 23c2e5e
+Suite: pass @ 827861f (e2e 283, visual:check 86) · Mutation: 100% overall (232/232) @ 827861f
 Decisions:
 - Start (2026-12-24): seams approved, with the eight gap decisions and the defaults below. `CONTEXT.md` glossary entries are the first commit. `AGENTS.md` is left alone.
 - Findings (2026-12-24): fix I2, C1/S1, C2, C3/S2, S3; keep I1; replace the glossary example (S5). The unpushed branch was rewritten for S5, so SHAs here are the new ones.
@@ -22,10 +22,10 @@ Open findings:
 - S4 · client-api.ts docblock · safe polish · fixed
 - S6 · e2e-coverage.md stale to-do · safe polish · fixed
 - S7 · player-search.spec.ts `expectStillAtStart` is async for nothing · safe polish · fixed
-- C4 · player-search.spec.ts · "Bungie isn't asked" is checked before the 700 ms timer could fire, so it can't fail (test only) · open
-- C5 · player-search.test.ts · one `shouldAskBungie` case has a Base Name too short to reach the rule it is about (test only) · open
+- C4 · player-search.spec.ts · "Bungie isn't asked" is checked before the 700 ms timer could fire, so it can't fail (test only) · fixed
+- C5 · player-search.test.ts · one `shouldAskBungie` case has a Base Name too short to reach the rule it is about (test only) · fixed
 Follow-up candidates: none
-Waiting on: fix C4 and C5 now; then push and PR
+Waiting on: nothing; push and PR approved 2026-12-24
 
 ## Approved seams
 
@@ -137,6 +137,10 @@ static). The first run had 15 survivors; one kill loop. No disable comments.
 
 Mutation at `954922a`, after the review fixes, full run with `--typecheck`: 100% (232 of 232 scored; 98
 compile errors, 5 static). The run before it had 3 survivors; one kill loop. No disable comments.
+
+C4 and C5, tests only, each proved by one break, reverted: without the component's `shouldAskBungie` check
+the browser spec shows "More players on Bungie…"; with the digit rule read from the first `#`, the unit
+case fails.
 
 ## Local check steps (for the PR)
 

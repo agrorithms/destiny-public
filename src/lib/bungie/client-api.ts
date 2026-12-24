@@ -7,10 +7,12 @@
 // builders, pure search mappers, and types.
 import { BungieEndpoints } from './endpoints';
 import {
+    MIN_BUNGIE_BASE_NAME,
     filterByPartialCode,
     mapExactSearchResponseToPlayers,
-    mapGlobalSearchResponseToPlayers,
+    mapGlobalSearchResponse,
     parseQuery,
+    type BungiePlayerSearch,
 } from './search-mapping';
 import type {
     BungieResponse,
@@ -18,7 +20,6 @@ import type {
     DestinyLinkedProfilesResponse,
     DestinyProfileResponse,
     DestinyUserSearchResponse,
-    PlayerInfo,
 } from './types';
 
 export type ClientBungieErrorKind = 'rate_limited' | 'maintenance' | 'privacy' | 'network' | 'api';
@@ -151,11 +152,14 @@ export async function fetchLinkedProfilesClient(
 
 /**
  * Search Bungie for a player by Bungie name. Mirrors the (now-removed) server fallback:
- * exact lookup when a full 4-digit code is given, prefix search otherwise.
+ * exact lookup when a full 4-digit code is given, name search otherwise.
+ *
+ * Despite `displayNamePrefix`, on prod the name search returned only players whose whole Base Name
+ * matches, ignoring case. Only its first page is read; `hasMore` says when there are further ones.
  */
-export async function searchBungiePlayerClient(query: string): Promise<PlayerInfo[]> {
+export async function searchBungiePlayerClient(query: string): Promise<BungiePlayerSearch> {
     const parsed = parseQuery(query);
-    if (!parsed.baseName || parsed.baseName.length < 3) return [];
+    if (parsed.baseName.length < MIN_BUNGIE_BASE_NAME) return { players: [], hasMore: false };
 
     if (parsed.exactCode !== null) {
         const url = BungieEndpoints.searchDestinyPlayerByBungieName(-1);
@@ -164,7 +168,7 @@ export async function searchBungiePlayerClient(query: string): Promise<PlayerInf
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ displayName: parsed.baseName, displayNameCode: parsed.exactCode }),
         });
-        return mapExactSearchResponseToPlayers(response);
+        return { players: mapExactSearchResponseToPlayers(response), hasMore: false };
     }
 
     const url = BungieEndpoints.searchByGlobalName(0);
@@ -173,5 +177,6 @@ export async function searchBungiePlayerClient(query: string): Promise<PlayerInf
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ displayNamePrefix: parsed.baseName }),
     });
-    return filterByPartialCode(mapGlobalSearchResponseToPlayers(response), parsed);
+    const { players, hasMore } = mapGlobalSearchResponse(response);
+    return { players: filterByPartialCode(players, parsed), hasMore };
 }

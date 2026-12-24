@@ -78,6 +78,21 @@ sees it, because that is the community's word; Join Command everywhere else, bec
 already means the `#1234` half of a Bungie Name.
 _Avoid_: join link, invite code (and "join code" outside user-facing copy)
 
+**Bungie Name**:
+A player's full cross-platform name, `Name#Code`, for example `ExampleGuardian#0042`. It names one player,
+where either half alone does not.
+_Avoid_: full name, display name, username
+
+**Base Name**:
+The part of a Bungie Name before the `#`. Not unique: hundreds of players can share one, so it never
+identifies a player by itself.
+_Avoid_: name only, short name, global display name
+
+**Platform Name**:
+The name a player goes by on Steam, Xbox, PlayStation or Epic. Often different from their Base Name,
+and it has no code.
+_Avoid_: secondary name, display name
+
 **Tracked Player**:
 A player the system knows about and will poll for activity. Identified by `Name#Code`; a player
 becomes tracked by being discovered in a raid alongside someone already tracked, or confirmed by

@@ -142,6 +142,7 @@ export type DestinyUserSearchResponse =
     | DestinyUserSearchResult[]
     | {
         searchResults?: DestinyUserSearchResult[];
+        hasMore?: boolean;
     };
 
 export type DestinyExactPlayerSearchResponse = DestinyUserSearchMembership[];

@@ -33,6 +33,9 @@ const eslintConfig = defineConfig([
     // Stryker's sandbox: a copy of the whole project, left behind when a mutate:diff run
     // crashes. Linting it reports the project's own files a second time, out of context.
     ".stryker-tmp/**",
+    // Local working notes and throwaway scripts, gitignored: CI never sees them, and an error in
+    // one would block every commit on this machine.
+    "docs/handoffs/**",
   ]),
 ]);
 

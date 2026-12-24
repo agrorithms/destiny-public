@@ -1,5 +1,6 @@
 // Pure helpers for parsing Bungie player-search responses. No DB, no Node, no server
 // state — safe to import from both server routes and browser (client-api) code.
+import { formatBungieDisplayName, type BungieDisplayNameParts } from './display-name';
 import type {
     BungieResponse,
     DestinyExactPlayerSearchResponse,
@@ -10,26 +11,54 @@ import type {
 
 export const VALID_MEMBERSHIP_TYPES = new Set([1, 2, 3, 5, 6]);
 
+/** The Tracker's search needs two characters, Bungie's a Base Name of three. */
+export const MIN_SEARCH_TEXT = 2;
+export const MIN_BUNGIE_BASE_NAME = 3;
+
 export interface ParsedSearchQuery {
+    /** The typed text with outer spaces, and spaces around the `#`, removed. */
+    text: string;
     baseName: string;
     partialCode: string | null;
     exactCode: number | null;
 }
 
 export function parseQuery(query: string): ParsedSearchQuery {
-    const trimmed = query.trim();
-    const hashIndex = trimmed.indexOf('#');
+    const text = query.trim().replace(/\s*#\s*/, '#');
+    const hashIndex = text.indexOf('#');
 
     if (hashIndex === -1) {
-        return { baseName: trimmed, partialCode: null, exactCode: null };
+        return { text, baseName: text, partialCode: null, exactCode: null };
     }
 
-    const baseName = trimmed.slice(0, hashIndex).trim();
-    const suffix = trimmed.slice(hashIndex + 1);
+    const baseName = text.slice(0, hashIndex);
+    const suffix = text.slice(hashIndex + 1);
     const partialCode = /^\d{1,3}$/.test(suffix) ? suffix : null;
     const exactCode = /^\d{4}$/.test(suffix) ? parseInt(suffix, 10) : null;
 
-    return { baseName, partialCode, exactCode };
+    return { text, baseName, partialCode, exactCode };
+}
+
+/** A player as the search box lists them, whichever search found them. */
+export interface SearchRow {
+    membershipId: string;
+    membershipType: number;
+    /** `Name#Code`, or the bare name of a player with no code. */
+    displayName: string;
+    baseName: string;
+    /** The Platform Name. */
+    secondaryDisplayName: string;
+}
+
+export function toSearchRow(player: BungieDisplayNameParts & { membershipType: number }): SearchRow {
+    const { membershipId, membershipType, displayName, bungieGlobalDisplayName } = player;
+    return {
+        membershipId,
+        membershipType,
+        displayName: formatBungieDisplayName(player),
+        baseName: bungieGlobalDisplayName || displayName || membershipId,
+        secondaryDisplayName: displayName || membershipId,
+    };
 }
 
 function isValidMembership(member: DestinyUserSearchMembership): boolean {
@@ -98,9 +127,15 @@ export function dedupePlayers(players: PlayerInfo[]): PlayerInfo[] {
     return [...deduped.values()];
 }
 
-export function mapGlobalSearchResponseToPlayers(
+export interface BungiePlayerSearch {
+    players: PlayerInfo[];
+    /** Bungie has further pages of this search. Only the first is ever read. */
+    hasMore: boolean;
+}
+
+export function mapGlobalSearchResponse(
     rawResponse: BungieResponse<DestinyUserSearchResponse>
-): PlayerInfo[] {
+): BungiePlayerSearch {
     const raw = rawResponse?.Response;
     const rows = Array.isArray(raw)
         ? raw
@@ -119,7 +154,10 @@ export function mapGlobalSearchResponseToPlayers(
         if (player) players.push(player);
     }
 
-    return dedupePlayers(players);
+    return {
+        players: dedupePlayers(players),
+        hasMore: !Array.isArray(raw) && raw?.hasMore === true,
+    };
 }
 
 export function mapExactSearchResponseToPlayers(

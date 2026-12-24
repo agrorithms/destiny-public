@@ -83,6 +83,27 @@ function membership(player: BungiePlayerFixture) {
     };
 }
 
+export interface SentSearch { to: 'tracker' | 'bungie'; at: number }
+
+/**
+ * Notes when the page sends each search, by the page's own clock, so a spec that drives that clock
+ * can check a delay exactly. Call it before the page is opened.
+ */
+export async function recordSearchTimes(page: Page): Promise<() => Promise<SentSearch[]>> {
+    await page.addInitScript(() => {
+        const sent: { to: string; at: number }[] = [];
+        const send = window.fetch;
+        window.fetch = (input, init) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (url.includes('/api/players/search?')) sent.push({ to: 'tracker', at: Date.now() });
+            if (url.includes('/User/Search/GlobalName/')) sent.push({ to: 'bungie', at: Date.now() });
+            return send(input, init);
+        };
+        Object.assign(window, { sentSearches: sent });
+    });
+    return () => page.evaluate(() => (window as unknown as { sentSearches: SentSearch[] }).sentSearches);
+}
+
 export async function drivePlayerSearch(page: Page): Promise<PlayerSearchDriver> {
     // A client address per test, for the middleware's 30 searches a minute per address: this
     // file searches more often than one visitor would. 198.51.100.0/24 is reserved for

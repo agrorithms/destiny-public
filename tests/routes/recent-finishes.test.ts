@@ -82,6 +82,83 @@ describe('which runs are listed', () => {
     });
 });
 
+describe('the order, and older runs filling in', () => {
+    // Full Clears are stored later after they end than short runs, so end-time order would let them miss the list.
+    it('puts the most recently found run first, even when it ended earlier', async () => {
+        seedFinish('100', { endedAgo: 3 * MINUTE, foundAgo: 2 * MINUTE });
+        seedFinish('101', { endedAgo: 20 * MINUTE, foundAgo: 1 * MINUTE });
+        seedFinish('102', { endedAgo: 10 * MINUTE, foundAgo: 9 * MINUTE });
+
+        expect(await listedIds()).toEqual(['101', '100', '102']);
+    });
+
+    it('keeps an old run found just now out when ten recent runs are listed', async () => {
+        seedFinish('900', { endedAgo: 3 * 60 * MINUTE, foundAgo: 1 });
+        const recent = Array.from({ length: 11 }, (_, i) => `${100 + i}`);
+        recent.forEach((instanceId, i) => seedFinish(instanceId, { endedAgo: (2 + i) * MINUTE }));
+
+        expect(await listedIds()).toEqual(recent.slice(0, 10));
+    });
+
+    it('fills in underneath with the most recently ended older runs, up to ten', async () => {
+        seedFinish('100', { endedAgo: 25 * MINUTE });
+        // Found in the opposite order to the one they ended in, which must not count.
+        const older = Array.from({ length: 11 }, (_, i) => `${200 + i}`);
+        older.forEach((instanceId, i) => seedFinish(instanceId, { endedAgo: (60 + i) * MINUTE, foundAgo: 30 - i }));
+
+        expect(await listedIds()).toEqual(['100', ...older.slice(0, 9)]);
+    });
+
+    it('lists older runs alone when none are recent, however old', async () => {
+        seedFinish('200', { endedAgo: 20 * 24 * 60 * MINUTE, foundAgo: 1 });
+        seedFinish('201', { endedAgo: 2 * 60 * MINUTE });
+
+        expect(await listedIds()).toEqual(['201', '200']);
+    });
+
+    // Recent runs go by found time and older ones sit underneath, so where '100' lands says which it is.
+    it('counts a run that ended exactly 30 minutes ago as recent, and one second more as older', async () => {
+        seedFinish('100', { endedAgo: 30 * MINUTE, foundAgo: 1 });
+        seedFinish('101', { endedAgo: 5 * MINUTE });
+        expect(await listedIds()).toEqual(['100', '101']);
+
+        resetTestDb();
+        now += MINUTE; // past the route's kept answer
+        vi.setSystemTime(now * 1000);
+        seedFinish('100', { endedAgo: 30 * MINUTE + 1, foundAgo: 1 });
+        seedFinish('101', { endedAgo: 5 * MINUTE });
+        expect(await listedIds()).toEqual(['101', '100']);
+    });
+
+    // The writer keeps an end time up to an hour ahead of its clock.
+    it('counts a run whose end time is slightly in the future as recent', async () => {
+        seedFinish('100', { endedAgo: -2 * MINUTE, foundAgo: 5 });
+        seedFinish('101', { endedAgo: 5 * MINUTE, foundAgo: 1 });
+
+        expect(await finishes()).toMatchObject([{ instanceId: '101' }, { instanceId: '100', endedAt: now + 2 * MINUTE }]);
+    });
+
+    it('gives runs with equal timestamps the same order whatever order they were stored in', async () => {
+        const sameFound = { foundAgo: 1 * MINUTE };
+        const seeds: Array<[string, { endedAgo: number; foundAgo?: number }]> = [
+            // Found together: the later end first, then the higher instance id.
+            ['102', { endedAgo: 5 * MINUTE, ...sameFound }],
+            ['101', { endedAgo: 5 * MINUTE, ...sameFound }],
+            ['100', { endedAgo: 4 * MINUTE, ...sameFound }],
+            // Older, ended together: the higher instance id.
+            ['202', { endedAgo: 90 * MINUTE }],
+            ['201', { endedAgo: 90 * MINUTE }],
+        ];
+        for (const order of [seeds, [...seeds].reverse()]) {
+            resetTestDb();
+            now += MINUTE;
+            vi.setSystemTime(now * 1000);
+            for (const [instanceId, when] of order) seedFinish(instanceId, when);
+            expect(await listedIds()).toEqual(['100', '102', '101', '202', '201']);
+        }
+    });
+});
+
 describe('what a row says', () => {
     it('names the raid and sends its duration and its end time', async () => {
         seedRun({

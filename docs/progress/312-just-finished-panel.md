@@ -3,8 +3,8 @@
 Parent: #311. Follow-ups on the same panel: #313 (refreshing), #314 (messages).
 
 ### Run state — #312
-Path full · UI yes · base main @ c20fa19 · models: defaults · pass: fix (in progress)
-Suite: pass @ b27b1b0 · Mutation: 100% overall (55/55) @ 5ec1031 (rerun at Finish; code changed since)
+Path full · UI yes · base main @ c20fa19 · models: defaults · pass: finish (waiting for approval)
+Suite: pass @ 99e8215 · Mutation: 100% overall (58/58) @ 99e8215
 Decisions:
 - API approved: `GET /api/recent-finishes` → `{ finishes: [{ instanceId, raidName, difficulty, checkpoint, durationSeconds, endedAt, kills, deaths, finishers: [{ membershipId, membershipType, displayName }] }] }`, at most 10 rows. Until #314: 503 when the database is closed for cleanup, 500 for other errors, neither cached.
 - Cloudflare: the owner adds a cache rule like live-stats' at deploy; record it as pending in `docs/cloudflare.md`.
@@ -20,10 +20,10 @@ Open findings:
 - S3 · `raid-stats-view.ts` · imports `plural` through the Archive page's re-export · fixed in 36854c6
 - C2/S2 · `queries.ts` `getRecentFinishes` comment · correct as written (the local Tracker's plan is `idx_pgcrs_raid_ended (ANY(raid_key) AND ended_at>?)`, a bounded skip-scan) but two reviewers misread it; reword, and add that plan below · fixed in 36854c6
 Follow-up candidates:
-- Leaderboard profile links, and perhaps the profile page's teammate links, use the `pgcr_players` platform type, which is 0 for about 0.5% of finishers · a separate bug, to be confirmed
+- Leaderboard profile links, and perhaps the profile page's teammate links, use the `pgcr_players` platform type, which is 0 for some finishers (175 of 14,578 in a day) · confirmed; a separate bug
 - The 15-second in-process copy in live-stats and this route could share one helper · touches both routes and the boundary differs
-- `/player/{type}/{id}` links are hand-built in six places · older code
-Waiting on: nothing
+- `/player/{type}/{id}` links are hand-built in six places · older code; comment on #167
+Waiting on: Finish — follow-ups, then push and PR
 
 ## Files
 

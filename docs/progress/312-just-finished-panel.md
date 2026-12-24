@@ -3,8 +3,8 @@
 Parent: #311. Follow-ups on the same panel: #313 (refreshing), #314 (messages).
 
 ### Run state — #312
-Path full · UI yes · base main @ c20fa19 · models: defaults · pass: implement (in progress)
-Suite: not run · Mutation: not run
+Path full · UI yes · base main @ c20fa19 · models: defaults · pass: simplify (in progress)
+Suite: not run · Mutation: 100% overall (55/55) @ 5ec1031
 Decisions:
 - API approved: `GET /api/recent-finishes` → `{ finishes: [{ instanceId, raidName, difficulty, checkpoint, durationSeconds, endedAt, kills, deaths, finishers: [{ membershipId, membershipType, displayName }] }] }`, at most 10 rows. Until #314: 503 when the database is closed for cleanup, 500 for other errors, neither cached.
 - Cloudflare: the owner adds a cache rule like live-stats' at deploy; record it as pending in `docs/cloudflare.md`.

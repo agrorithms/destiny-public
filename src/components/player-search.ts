@@ -66,46 +66,126 @@ export const EMPTY_SEARCH: SearchState = {
     closed: null,
 };
 
+/** The local search needs two characters, Bungie a Base Name of three. */
+const MIN_TEXT = 2;
+const MIN_BUNGIE_BASE_NAME = 3;
+
 export function toRow(player: PlayerInfo): SearchRow {
-    return { ...player, displayName: formatBungieDisplayName(player), baseName: '', secondaryDisplayName: '' };
+    const { membershipId, membershipType, displayName, bungieGlobalDisplayName } = player;
+    return {
+        membershipId,
+        membershipType,
+        displayName: formatBungieDisplayName(player),
+        baseName: bungieGlobalDisplayName || displayName || membershipId,
+        secondaryDisplayName: displayName || membershipId,
+    };
 }
 
 export function viewSearch(state: SearchState): SearchView {
-    return { open: false, rows: [], highlightedId: state.highlightedId };
+    return {
+        open: state.closed === null && canSearch(state.text),
+        rows: listRows(state),
+        highlightedId: state.highlightedId,
+    };
 }
 
 export function typed(state: SearchState, typedText: string): SearchState {
-    return { ...state, text: parseQuery(typedText).text };
+    const { text } = parseQuery(typedText);
+    const reopened = { ...state, closed: null, enterRemembered: false };
+    if (text === state.text) return reopened;
+    return withListedHighlight({
+        ...reopened,
+        text,
+        previousRows: listRows(state),
+        local: null,
+        bungie: null,
+        bungieAsked: false,
+    });
 }
 
 export function answered(state: SearchState, source: SearchSource, outcome: SearchOutcome): SearchState {
-    return { ...state, [source]: outcome };
+    if (outcome.text !== state.text) return state;
+    return withListedHighlight({ ...state, [source]: outcome });
 }
 
 /** Whether the Bungie search is still worth sending for the current text. */
 export function shouldAskBungie(state: SearchState): boolean {
-    return state.bungieAsked;
+    return parseQuery(state.text).baseName.length >= MIN_BUNGIE_BASE_NAME
+        && !state.local?.rows.some((row) => isExactMatch(row, state.text));
 }
 
 export function askedBungie(state: SearchState): SearchState {
-    return state;
+    return { ...state, bungieAsked: true };
 }
 
 /** The arrow keys: one row down (1) or up (-1), from the last row to the first and back. */
 export function moved(state: SearchState, step: 1 | -1): SearchState {
-    return step === 1 ? state : { ...state };
+    if (state.closed) return step === 1 ? { ...state, closed: null } : state;
+    const rows = listRows(state);
+    if (rows.length === 0) return state;
+    const current = rows.findIndex((row) => row.membershipId === state.highlightedId);
+    const next = current === -1 && step === -1 ? rows.length - 1 : (current + step + rows.length) % rows.length;
+    return { ...state, highlightedId: rows[next].membershipId };
 }
 
 /** Escape: closed until the text changes or the down arrow is pressed. */
 export function dismissed(state: SearchState): SearchState {
-    return state;
+    return { ...state, closed: 'escaped', highlightedId: null, enterRemembered: false };
 }
 
 /** The visitor clicked or tabbed out of the search. */
 export function left(state: SearchState): SearchState {
-    return state;
+    return { ...state, closed: state.closed ?? 'left', highlightedId: null, enterRemembered: false };
 }
 
 export function focused(state: SearchState): SearchState {
-    return state;
+    return state.closed === 'left' ? { ...state, closed: null } : state;
+}
+
+function canSearch(text: string): boolean {
+    return text.length >= MIN_TEXT;
+}
+
+/** An exact Bungie Name match, then local results in the server's order, then Bungie-only players. */
+function listRows(state: SearchState): SearchRow[] {
+    const { text, previousRows, local, bungie } = state;
+    if (!canSearch(text)) return [];
+
+    const tracked = local
+        ? local.rows.filter((row) => matchesTypedCode(row, text))
+        : previousRows.filter((row) => matchesText(row, text));
+    const byId = new Map<string, SearchRow>();
+    for (const row of [...tracked, ...(bungie?.rows ?? [])]) {
+        if (!byId.has(row.membershipId)) byId.set(row.membershipId, row);
+    }
+    const rows = [...byId.values()];
+    return [
+        ...rows.filter((row) => isExactMatch(row, text)),
+        ...rows.filter((row) => !isExactMatch(row, text)),
+    ];
+}
+
+/** The highlight goes when its player leaves the list, and does not return with them. */
+function withListedHighlight(state: SearchState): SearchState {
+    const listed = listRows(state).some((row) => row.membershipId === state.highlightedId);
+    return listed ? state : { ...state, highlightedId: null };
+}
+
+/** The whole `Name#Code`, ignoring case. A player with no code has no Bungie Name to match. */
+function isExactMatch(row: SearchRow, text: string): boolean {
+    return row.displayName !== row.baseName
+        && parseQuery(row.displayName).text.toLowerCase() === text.toLowerCase();
+}
+
+/** Contains, as the local search matches today, so no row goes only to come back with its answer. */
+function matchesText(row: SearchRow, text: string): boolean {
+    const name = parseQuery(text).baseName.toLowerCase();
+    return (row.baseName.toLowerCase().includes(name) || row.secondaryDisplayName.toLowerCase().includes(name))
+        && matchesTypedCode(row, text);
+}
+
+/** True unless digits follow the `#` and the player's code doesn't start with them. */
+function matchesTypedCode(row: SearchRow, text: string): boolean {
+    const typedCode = /^[^#]*#(\d+)$/.exec(text)?.[1];
+    return typedCode === undefined || (/#(\d{4})$/.exec(row.displayName)?.[1] ?? '').startsWith(typedCode);
 }

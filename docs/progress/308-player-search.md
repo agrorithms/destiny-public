@@ -44,4 +44,26 @@ Defaults:
 
 ## Files
 
+1. Combobox roles, red then green
+   - [ ] `e2e/support/player-search.ts` (new): both searches held and released by the spec
+   - [ ] `e2e/player-search.spec.ts` (new): the two screen reader specs
+   - [ ] `src/components/PlayerSearch.tsx`: combobox, listbox, options, status region
+2. Normalised search text, red then green
+   - [ ] `src/lib/bungie/search-mapping.test.ts` (new)
+   - [ ] `tests/routes/player-search.test.ts` (new)
+   - [ ] `src/lib/bungie/search-mapping.ts`
+   - [ ] `src/app/api/players/search/route.ts`
+3. Bungie's "more pages", red then green
+   - [ ] `src/lib/bungie/client-api.test.ts` (new)
+   - [ ] `src/lib/bungie/types.ts`, `src/lib/bungie/client-api.ts`
+4. The pure module, red then green per group (list, Enter, messages)
+   - [ ] `src/components/player-search.test.ts` (new)
+   - [ ] `src/components/player-search.ts` (new)
+5. Behaviour specs, red then green
+   - [ ] `e2e/player-search.spec.ts`
+   - [ ] `src/components/PlayerSearch.tsx`: rewrite over the pure module
+6. Proofs and docs
+   - [ ] deliberate breaks, `mutate:diff`
+   - [ ] `docs/e2e-coverage.md`
+
 ## Red runs and bite proofs

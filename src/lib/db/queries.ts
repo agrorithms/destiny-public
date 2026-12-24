@@ -1318,6 +1318,16 @@ export interface RecentFinish {
 
 const RECENT_FINISH_LIMIT = 10;
 
+/** How recently a run must have ended to go above the older ones. */
+const RECENT_FINISH_WINDOW_SECONDS = 1800; // 30 minutes
+
+/**
+ * Recent runs go by when they were found, not when they ended: a Full Clear is stored minutes later
+ * after it ends than a short run, and end-time order would let it miss the list. To order by end
+ * time instead, delete the first term. The rest only settles ties, so rows can't swap places.
+ */
+const RECENT_FINISH_ORDER = 'p.fetched_at DESC, p.ended_at DESC, p.instance_id DESC';
+
 interface RecentFinishRow {
     instanceId: string;
     activityHash: number;
@@ -1326,11 +1336,19 @@ interface RecentFinishRow {
     endedAt: number;
 }
 
-/** The latest Recent Finishes, for the homepage's Just Finished panel (#312). */
+/**
+ * The latest Recent Finishes, for the homepage's Just Finished panel (#312): those that ended in the
+ * last 30 minutes, then, in whatever places are left, the most recently ended older ones.
+ *
+ * Both reads are a range on `ended_at`, through whichever index led by it (or by raid, then it) the
+ * planner picks; `fetched_at` has no index and needs none, since one window holds few runs. Plans
+ * and times: docs/progress/312-just-finished-panel.md.
+ */
 export function getRecentFinishes(): RecentFinish[] {
     const db = getDb();
+    const cutoff = Math.floor(Date.now() / 1000) - RECENT_FINISH_WINDOW_SECONDS;
 
-    const rows = db.prepare(`
+    const readFinishes = (endedAt: string, order: string, limit: number) => db.prepare(`
     SELECT
       p.instance_id as instanceId,
       p.activity_hash as activityHash,
@@ -1338,14 +1356,17 @@ export function getRecentFinishes(): RecentFinish[] {
       p.ended_at - p.period as durationSeconds,
       p.ended_at as endedAt
     FROM pgcrs p
-    WHERE p.ended_at IS NOT NULL
+    WHERE p.ended_at ${endedAt} ?
       AND p.completed = 1
       AND p.raid_key IS NOT NULL
-    ORDER BY p.ended_at DESC
+    ORDER BY ${order}
     LIMIT ?
-  `).all(RECENT_FINISH_LIMIT) as RecentFinishRow[];
+  `).all(cutoff, limit) as RecentFinishRow[];
 
-    return rows.map((row) => ({
+    const recent = readFinishes('>=', RECENT_FINISH_ORDER, RECENT_FINISH_LIMIT);
+    const older = readFinishes('<', 'p.ended_at DESC, p.instance_id DESC', RECENT_FINISH_LIMIT - recent.length);
+
+    return [...recent, ...older].map((row) => ({
         instanceId: row.instanceId,
         raidName: getRaidNameFromHash(row.activityHash),
         // A hash in no raid definition is Normal, as in buildRaidFilterClause.

@@ -70,8 +70,8 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
    - [x] `src/components/player-search.test.ts`
    - [x] `src/components/player-search.ts`
 6. The local delay, red then green
-   - [ ] `e2e/player-search.spec.ts`, `e2e/support/player-search.ts`
-   - [ ] `src/components/PlayerSearch.tsx`
+   - [x] `e2e/player-search.spec.ts`, `e2e/support/player-search.ts`
+   - [x] `src/components/PlayerSearch.tsx`
 7. Proofs and docs
    - [ ] `mutate:diff`
    - [ ] measured criteria, on a scratch copy

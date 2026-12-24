@@ -7,7 +7,9 @@ import {
     focused,
     left,
     moved,
+    resolveRememberedEnter,
     shouldAskBungie,
+    submitted,
     toRow,
     typed,
     viewSearch,
@@ -248,5 +250,122 @@ describe('a player Bungie found', () => {
             .toMatchObject({ displayName: 'psn', baseName: 'psn', secondaryDisplayName: 'psn' });
         expect(toRow({ membershipId: '1', membershipType: 2, displayName: '' }))
             .toMatchObject({ displayName: '1', baseName: '1', secondaryDisplayName: '1' });
+    });
+});
+
+describe('Enter', () => {
+    const opened = (state: SearchState) => submitted(state).open?.displayName ?? null;
+    const remembers = (state: SearchState) => submitted(state).state.enterRemembered;
+    /** The player a remembered Enter opens once the state has moved on. */
+    const resolved = (state: SearchState) => resolveRememberedEnter(state).open?.displayName ?? null;
+
+    it('opens the highlighted player, even with an exact match in the list and a search running', () => {
+        const state = moved(moved(local(type('Sky#1111'), [player('9', 'Sky#1111'), sky1]), 1), 1);
+        expect(submitted(state).open?.membershipId).toBe('1');
+        expect(opened(moved(local(type('Sky'), [sky1, sky2]), -1))).toBe('Sky#2222');
+    });
+
+    it('opens an exact Bungie Name match without waiting for the other search', () => {
+        expect(opened(local(type('Sky#1111'), [sky1]))).toBe('Sky#1111');
+        expect(opened(bungie(type('sky #1111'), [sky1]))).toBe('Sky#1111');
+    });
+
+    it('opens the first listed of two memberships with the Bungie Name typed', () => {
+        const state = bungie(local(type('Sky#1111'), [sky1]), [player('9', 'Sky#1111')]);
+        expect(submitted(state).open?.membershipId).toBe('1');
+    });
+
+    it('opens the only result once both searches have finished', () => {
+        expect(opened(bungie(local(type('Sky'), [sky1]), []))).toBe('Sky#1111');
+        expect(opened(bungie(local(type('Sky'), []), [sky3]))).toBe('Sky#3333');
+    });
+
+    it('counts a failed search as finished', () => {
+        expect(opened(bungie(local(type('Sky'), [sky1]), [], { error: 'down' }))).toBe('Sky#1111');
+        expect(opened(bungie(local(type('Sky'), [], { error: 'down' }), [sky3]))).toBe('Sky#3333');
+    });
+
+    it('counts Bungie as finished when the text is too short for it', () => {
+        expect(opened(local(type('Sk'), [skylark]))).toBe('Skylark#4444');
+        expect(remembers(local(type('Sk'), [sky1, sky2]))).toBe(false);
+    });
+
+    it('counts Bungie as finished when it is skipped for an exact local match', () => {
+        const escaped = dismissed(local(type('Sky#1111'), [sky1]));
+        expect(opened(escaped)).toBe('Sky#1111');
+        expect(remembers(escaped)).toBe(false);
+    });
+
+    it('opens nobody when several players are listed, and is not remembered', () => {
+        const state = bungie(local(type('Sky'), [sky1, sky2]), [sky3]);
+        expect(opened(state)).toBeNull();
+        expect(remembers(state)).toBe(false);
+        expect(viewSearch(submitted(state).state).open).toBe(true);
+    });
+
+    it('opens nobody when nobody was found', () => {
+        const state = bungie(local(type('Sky'), []), []);
+        expect(opened(state)).toBeNull();
+        expect(remembers(state)).toBe(false);
+    });
+
+    it('does not take the one listed for the only one while Bungie has more pages', () => {
+        const state = bungie(local(type('Sky'), []), [sky1], { hasMore: true });
+        expect(opened(state)).toBeNull();
+        expect(remembers(state)).toBe(false);
+    });
+
+    it('is remembered while either search is running, rather than opening the one row there is', () => {
+        for (const state of [type('Sky'), local(type('Sky'), [sky1]), bungie(type('Sky'), [sky3])]) {
+            expect(opened(state)).toBeNull();
+            expect(remembers(state)).toBe(true);
+        }
+    });
+
+    it('does not open the one row left from the previous list', () => {
+        const next = type('Skyl', bungie(local(type('Sky'), [sky1, skylark]), []));
+        expect(listed(next)).toEqual(['Skylark#4444']);
+        expect(opened(next)).toBeNull();
+    });
+
+    it('does nothing, and is not remembered, in an empty box', () => {
+        expect(submitted(EMPTY_SEARCH)).toEqual({ state: EMPTY_SEARCH, open: null });
+    });
+
+    it('opens the exact match once either search finds it', () => {
+        const waiting = submitted(type('Sky#1111')).state;
+        expect(resolved(local(waiting, [sky1]))).toBe('Sky#1111');
+        expect(resolved(bungie(waiting, [sky1]))).toBe('Sky#1111');
+    });
+
+    it('waits through the first answer for the second, then opens the only result', () => {
+        const first = resolveRememberedEnter(local(submitted(type('Sky')).state, [sky1]));
+        expect(first.open).toBeNull();
+        expect(resolved(bungie(first.state, []))).toBe('Sky#1111');
+    });
+
+    it('is forgotten when the answers leave no clear player', () => {
+        const waiting = submitted(local(type('Sky'), [sky1])).state;
+        const settled = resolveRememberedEnter(bungie(waiting, [sky3]));
+        expect(settled.open).toBeNull();
+        expect(settled.state.enterRemembered).toBe(false);
+    });
+
+    it('is cancelled by typing, Escape and leaving the search', () => {
+        const waiting = submitted(type('Sky')).state;
+        const retyped = type('Sky#1111', waiting);
+        expect(resolved(local(retyped, [sky1]))).toBeNull();
+        expect(resolved(bungie(local(dismissed(waiting), [sky1]), []))).toBeNull();
+        expect(resolved(bungie(local(left(waiting), [sky1]), []))).toBeNull();
+    });
+
+    it('opens nobody on an answer when Enter was not pressed', () => {
+        expect(resolved(local(type('Sky#1111'), [sky1]))).toBeNull();
+    });
+
+    it('does not reopen a list closed by Escape', () => {
+        const state = submitted(dismissed(local(type('Sky'), [sky1, sky2]))).state;
+        expect(viewSearch(state).open).toBe(false);
+        expect(state.enterRemembered).toBe(true);
     });
 });

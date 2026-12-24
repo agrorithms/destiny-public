@@ -49,10 +49,24 @@ export interface SearchState {
     closed: 'left' | 'escaped' | null;
 }
 
+export interface SearchMessage {
+    text: string;
+    isError?: boolean;
+}
+
 export interface SearchView {
     open: boolean;
     rows: SearchRow[];
     highlightedId: string | null;
+    messages: SearchMessage[];
+    /** The rows share a Base Name with others, and none has the one typed. */
+    namesakeHint: boolean;
+}
+
+/** What Enter or the Search button did: `open` is the player to go to, if there is a clear one. */
+export interface Submission {
+    state: SearchState;
+    open: SearchRow | null;
 }
 
 export const EMPTY_SEARCH: SearchState = {
@@ -86,7 +100,19 @@ export function viewSearch(state: SearchState): SearchView {
         open: state.closed === null && canSearch(state.text),
         rows: listRows(state),
         highlightedId: state.highlightedId,
+        messages: [],
+        namesakeHint: false,
     };
+}
+
+/** Enter and the Search button. */
+export function submitted(state: SearchState): Submission {
+    return { state, open: null };
+}
+
+/** Applies a remembered Enter again, once an answer has arrived. */
+export function resolveRememberedEnter(state: SearchState): Submission {
+    return { state, open: null };
 }
 
 export function typed(state: SearchState, typedText: string): SearchState {

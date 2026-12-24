@@ -194,10 +194,10 @@ describe('the search columns', () => {
 
 /** It only updates players who have no code yet, so it has no new player to store. */
 describe('the player-name backfill script', () => {
-    async function runBackfill(userInfo: object): Promise<void> {
+    async function runBackfill(userInfo: object, args?: string[]): Promise<void> {
         stubBungie({ userInfo });
         const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-        await runScript(() => import('../../scripts/backfill-player-names'));
+        await runScript(() => import('../../scripts/backfill-player-names'), args);
         await vi.waitFor(() => expect(exit).toHaveBeenCalled(), WAIT);
         expect(exit.mock.calls).toEqual([[0]]);
     }
@@ -222,5 +222,25 @@ describe('the player-name backfill script', () => {
         await runBackfill({ displayName: 'steamy' });
         expect(found('skylark')).toEqual([PLAYER]);
         expect(found('steamy')).toEqual([PLAYER]);
+    });
+
+    describe('its two numbers', () => {
+        const nameless = [PLAYER, '4611686018490900003', '4611686018490900004'];
+        const named = async (args: string[]) => {
+            for (const membershipId of nameless) upsertPlayer({ ...asPlayer({ platform: 'steamy' }), membershipId });
+            await runBackfill({ bungieGlobalDisplayName: 'Skylark', bungieGlobalDisplayNameCode: 1234 }, args);
+            return found('skylark').length;
+        };
+
+        it('stop it after --limit players', async () => {
+            expect(await named(['--limit', '2', '--concurrency', '1'])).toBe(2);
+        });
+
+        it.each([
+            ['--limit', 'abc'], ['--limit', '-1'], ['--limit', '0'], ['--limit'],
+            ['--concurrency', 'abc'], ['--concurrency', '-1'], ['--concurrency', '0'], ['--concurrency'],
+        ])('are ignored when they are no positive number: %s %s', async (...args) => {
+            expect(await named(args)).toBe(3);
+        });
     });
 });

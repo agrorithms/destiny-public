@@ -40,7 +40,48 @@ function plansOf(query: string, limit?: number): string[][] {
     });
 }
 
-describe('the plan of a local player search', () => {
+/**
+ * What `ANALYZE` recorded, which the planner chooses by. Prod's is old: it has no line for the two
+ * indexes. The fresh one is from a copy of the Tracker with 1.5M players.
+ */
+const STATISTICS: Record<string, [index: string, stat: string][]> = {
+    'no statistics': [],
+    'statistics older than the indexes': [
+        ['idx_players_session_poll', '1178910 2 2'],
+        ['idx_players_last_seen_attempt', '1178910 2 1'],
+        ['idx_players_last_seen', '1178910 2 1'],
+        ['idx_players_last_crawled', '1178910 2'],
+        ['sqlite_autoindex_players_1', '1178910 1'],
+    ],
+    'fresh statistics': [
+        ['idx_players_search_platform_name', '616017 1 1'],
+        ['idx_players_search_name', '1510130 2 1 1'],
+        ['idx_players_session_poll', '1510130 2 2'],
+        ['idx_players_last_seen_attempt', '1510130 2 1'],
+        ['idx_players_last_seen', '1510130 2 1'],
+        ['idx_players_last_crawled', '1510130 2'],
+        ['sqlite_autoindex_players_1', '1510130 1'],
+    ],
+};
+
+function useStatistics(lines: [index: string, stat: string][]): void {
+    const db = testDb();
+    // Creates sqlite_stat1 if it isn't there.
+    db.exec('ANALYZE players; DELETE FROM sqlite_stat1;');
+    for (const [index, stat] of lines) db.prepare('INSERT INTO sqlite_stat1 VALUES (?, ?, ?)').run('players', index, stat);
+    // Makes the open connection read them.
+    db.exec('ANALYZE sqlite_schema');
+}
+
+it('leaves out of the Platform Name index the players it could never find', () => {
+    const indexes = testDb().prepare('PRAGMA index_list(players)').all() as { name: string; partial: number }[];
+    expect(indexes).toContainEqual(expect.objectContaining({ name: 'idx_players_search_platform_name', partial: 1 }));
+    expect(indexes).toContainEqual(expect.objectContaining({ name: 'idx_players_search_name', partial: 0 }));
+});
+
+describe.each(Object.keys(STATISTICS))('the plan of a local player search, with %s', (statistics) => {
+    beforeEach(() => { useStatistics(STATISTICS[statistics]); });
+
     it.each([
         // Too few matches to stop early, so every statement the search has is run.
         ['a name', 'sky', ['idx_players_search_name', 'idx_players_search_platform_name', 'idx_players_search_name', 'idx_players_search_platform_name']],

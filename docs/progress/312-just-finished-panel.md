@@ -3,7 +3,7 @@
 Parent: #311. Follow-ups on the same panel: #313 (refreshing), #314 (messages).
 
 ### Run state — #312
-Path full · UI yes · base main @ c20fa19 · models: defaults · pass: review (done), waiting at Findings
+Path full · UI yes · base main @ c20fa19 · models: defaults · pass: fix (in progress)
 Suite: pass @ b27b1b0 · Mutation: 100% overall (55/55) @ 5ec1031 (rerun at Finish; code changed since)
 Decisions:
 - API approved: `GET /api/recent-finishes` → `{ finishes: [{ instanceId, raidName, difficulty, checkpoint, durationSeconds, endedAt, kills, deaths, finishers: [{ membershipId, membershipType, displayName }] }] }`, at most 10 rows. Until #314: 503 when the database is closed for cleanup, 500 for other errors, neither cached.
@@ -12,16 +12,18 @@ Decisions:
 - Until #314, the whole panel is hidden when the list can't be loaded.
 - Seams approved: route tests on real SQLite, unit tests for the age text, one Playwright homepage spec.
 - "Ended … ago" is worked out when the list loads; ticking is #313.
+- Findings: Morgeth runs keep the Checkpoint badge. Full Clear is a strict criterion: a run the data can't show to be one counts as a Checkpoint Run. Note it in a code comment.
+- Findings: the three candidates below stay follow-ups.
 Open findings:
-- S1 · `queries.ts` `checkpoint` · every Morgeth Pantheon finish gets a Checkpoint badge, because Bungie never reports a fresh start for that raid (0 of 19,090 finishes in 7 days) · open
-- C1 · `e2e/just-finished.spec.ts` · the failure specs open the real leaderboard while the extra runs are seeded, so its cached copy can outlive them; stub `/api/leaderboard` there · safe polish
-- S3 · `raid-stats-view.ts` · imports `plural` through the Archive page's re-export · safe polish
-- C2/S2 · `queries.ts` `getRecentFinishes` comment · correct as written (the local Tracker's plan is `idx_pgcrs_raid_ended (ANY(raid_key) AND ended_at>?)`, a bounded skip-scan) but two reviewers misread it; reword, and add that plan to the table below · safe polish
+- S1 · `queries.ts` `checkpoint` · every Morgeth Pantheon finish gets a Checkpoint badge, because Bungie never reports a fresh start for that raid (0 of 19,090 finishes in 7 days) · declined: the owner keeps the badge; comment only
+- C1 · `e2e/just-finished.spec.ts` · the failure specs open the real leaderboard while the extra runs are seeded, so its cached copy can outlive them; stub `/api/leaderboard` there · picked
+- S3 · `raid-stats-view.ts` · imports `plural` through the Archive page's re-export · picked
+- C2/S2 · `queries.ts` `getRecentFinishes` comment · correct as written (the local Tracker's plan is `idx_pgcrs_raid_ended (ANY(raid_key) AND ended_at>?)`, a bounded skip-scan) but two reviewers misread it; reword, and add that plan to the table below · picked
 Follow-up candidates:
 - Leaderboard profile links, and perhaps the profile page's teammate links, use the `pgcr_players` platform type, which is 0 for about 0.5% of finishers · a separate bug, to be confirmed
 - The 15-second in-process copy in live-stats and this route could share one helper · touches both routes and the boundary differs
 - `/player/{type}/{id}` links are hand-built in six places · older code
-Waiting on: S1 — badge on Morgeth runs or not; and whether the three candidates are follow-ups or done now
+Waiting on: nothing
 
 ## Files
 

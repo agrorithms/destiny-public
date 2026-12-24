@@ -3,23 +3,27 @@
 Spec: [#308](https://github.com/agrorithms/destiny-public/issues/308). Out of scope: #309.
 
 ### Run state — #308
-Path full · UI yes · base main @ 14ad04c · models: defaults · pass: review done, stopped at Findings; simplify done @ 9300857
-Suite: pass @ 2114e52 (e2e 279, visual:check 86) · Mutation: 100% overall (220/220) @ 3579847, stale since simplify
+Path full · UI yes · base main @ 14ad04c · models: defaults · pass: fix (in progress); review done; simplify done @ 23c2e5e
+Suite: pass @ f8d8f95 (e2e 279, visual:check 86) · Mutation: 100% overall (220/220) @ 9307619, stale since simplify
 Decisions:
 - Start (2026-12-24): seams approved, with the eight gap decisions and the defaults below. `CONTEXT.md` glossary entries are the first commit. `AGENTS.md` is left alone.
-Open findings (none blocking; O: no findings of its own):
-- I1 · eslint.config.mjs · `docs/handoffs/**` ignored, outside the approved seams · open
-- I2 · player-search.ts · an arrow key doesn't cancel a remembered Enter · open
-- C1/S1 · player-search.ts · the typed-code filter skips Bungie's rows, so with five or more digits Enter could open another code · open
-- C2 · PlayerSearch.tsx · focus stays in the box after a player is opened; a phone keyboard may stay up (inferred) · open
-- C3/S2 · PlayerSearch.tsx · a scrolling listbox is probably a stray tab stop (inferred) · open
-- S3 · PlayerSearch.tsx · error text lacks the light-theme red used elsewhere · open
-- S5 · CONTEXT.md · the glossary's example name · open
+- Findings (2026-12-24): fix I2, C1/S1, C2, C3/S2, S3; keep I1; replace the glossary example (S5). The unpushed branch was rewritten for S5, so SHAs here are the new ones.
+- C1/S1 is fixed by not asking Bungie when five or more digits follow the `#`: every code has exactly four, so nobody can match. This adds a case to the spec's skip rule.
+- I2 adds to the spec: an arrow key cancels a remembered Enter.
+- #307: tick off this component's two warnings only after the PR merges.
+Open findings:
+- I1 · eslint.config.mjs · `docs/handoffs/**` ignored, outside the approved seams · kept
+- I2 · player-search.ts · an arrow key doesn't cancel a remembered Enter · picked
+- C1/S1 · player-search.ts · the typed-code filter skips Bungie's rows, so with five or more digits Enter could open another code · picked
+- C2 · PlayerSearch.tsx · focus stays in the box after a player is opened; a phone keyboard may stay up (inferred) · picked
+- C3/S2 · PlayerSearch.tsx · a scrolling listbox is probably a stray tab stop (inferred) · picked
+- S3 · PlayerSearch.tsx · error text lacks the light-theme red used elsewhere · picked
+- S5 · CONTEXT.md · the glossary's example name · fixed
 - S4 · client-api.ts docblock · safe polish · picked
 - S6 · e2e-coverage.md stale to-do · safe polish · picked
 - S7 · player-search.spec.ts `expectStillAtStart` is async for nothing · safe polish · picked
-Follow-up candidates: tick off this component's two warnings on #307 (needs the user's OK)
-Waiting on: which findings to fix (I1, I2, C1/S1, C2, C3/S2, S3, S5), and the #307 tick-off
+Follow-up candidates: none
+Waiting on: nothing
 
 ## Approved seams
 
@@ -89,13 +93,13 @@ Red runs:
 
 | What | Red | Commit |
 | --- | --- | --- |
-| Screen reader specs (Playwright) | 2 of 2: no combobox role | `2b06368` |
-| `parseQuery` and the route | 8 of 11 | `ab48796` |
-| Bungie's more pages | 2 of 6 | `95b2f04` |
-| Pure module: list, highlight, closing | 27 of 31 (typed stub) | `6355649` |
-| Pure module: Enter | 11 of 19 | `7c885cb` |
-| Pure module: messages | 11 of 15 | `e0c64d9` |
-| Behaviour specs (Playwright) | 20 of 22, against the old component with the roles added | `8254a4f` |
+| Screen reader specs (Playwright) | 2 of 2: no combobox role | `2bf7a48` |
+| `parseQuery` and the route | 8 of 11 | `eb23384` |
+| Bungie's more pages | 2 of 6 | `f154b1c` |
+| Pure module: list, highlight, closing | 27 of 31 (typed stub) | `b44cc88` |
+| Pure module: Enter | 11 of 19 | `e18feb2` |
+| Pure module: messages | 11 of 15 | `c5b4e26` |
+| Behaviour specs (Playwright) | 20 of 22, against the old component with the roles added | `131c52f` |
 
 What the behaviour specs showed on the old component:
 
@@ -114,9 +118,9 @@ first; `Name #1234` (fixed by the earlier parser commit); one search failing; an
 Escape, clicking elsewhere and tabbing out; scrolling to the highlight; the phone layout.
 
 Breaks, two builds, all reverted: every spec above failed on its own break. The table is in
-`docs/e2e-coverage.md` (2026-12-24). At `3579847` on a fresh build: 24 of 24 specs, twice each.
+`docs/e2e-coverage.md` (2026-12-24). At `9307619` on a fresh build: 24 of 24 specs, twice each.
 
-Mutation at `3579847`, full run with `--typecheck`: 100% (220 of 220 scored; 94 compile errors, 5
+Mutation at `9307619`, full run with `--typecheck`: 100% (220 of 220 scored; 94 compile errors, 5
 static). The first run had 15 survivors; one kill loop. No disable comments.
 
 ## Local check steps (for the PR)

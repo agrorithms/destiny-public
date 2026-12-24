@@ -1322,13 +1322,6 @@ const RECENT_FINISH_LIMIT = 10;
 /** How recently a run must have ended to go above the older ones. */
 const RECENT_FINISH_WINDOW_SECONDS = 1800; // 30 minutes
 
-/**
- * Recent runs go by when they were found, not when they ended: a Full Clear is stored minutes later
- * after it ends than a short run, and end-time order would let it miss the list. To order by end
- * time instead, delete the first term. The rest only settles ties, so rows can't swap places.
- */
-const RECENT_FINISH_ORDER = 'p.fetched_at DESC, p.ended_at DESC, p.instance_id DESC';
-
 interface RecentFinishRow {
     instanceId: string;
     activityHash: number;
@@ -1375,7 +1368,10 @@ export function getRecentFinishes(): RecentFinish[] {
     LIMIT ?
   `).all(cutoff, limit) as RecentFinishRow[];
 
-    const recent = readFinishes('>=', RECENT_FINISH_ORDER, RECENT_FINISH_LIMIT);
+    // By when they were found, not when they ended: a Full Clear is stored longer after it ends than
+    // a short run, and end-time order would let it miss the list. To order by end time instead, delete
+    // the first term. The rest only settles ties, so that rows can't swap places.
+    const recent = readFinishes('>=', 'p.fetched_at DESC, p.ended_at DESC, p.instance_id DESC', RECENT_FINISH_LIMIT);
     const older = readFinishes('<', 'p.ended_at DESC, p.instance_id DESC', RECENT_FINISH_LIMIT - recent.length);
 
     // `players` first for the type as well as the name: only it holds the code, and a report gives

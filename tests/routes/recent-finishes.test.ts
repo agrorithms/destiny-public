@@ -184,6 +184,13 @@ describe('what a row says', () => {
         expect((await finishes()).map((finish) => finish.difficulty)).toEqual(['normal', 'master', 'epic']);
     });
 
+    // As in every Difficulty filter: a stored run whose hash has left the raid table still counts as Normal.
+    it('calls a stored raid with an unlisted hash Normal', async () => {
+        seedFinish('100', { endedAgo: MINUTE, activityHash: NON_RAID_HASH, raidKey: 'vault_of_glass' });
+
+        expect(await finishes()).toMatchObject([{ instanceId: '100', difficulty: 'normal' }]);
+    });
+
     it('names only the players who finished, by their full Name#Code', async () => {
         seedPlayer('p1', 'Alpha', 4242);
         seedPlayer('p2', 'Bravo', 7);
@@ -253,6 +260,7 @@ describe('caching', () => {
             const response = await GET();
             expect(response.status).toBe(503);
             expect(response.headers.get('Cache-Control')).toBe('no-store');
+            expect(await response.json()).toEqual({ error: 'Database maintenance is in progress' });
         });
 
         expect(await listedIds()).toEqual(['100']);
@@ -267,6 +275,8 @@ describe('caching', () => {
             expect(response.status).toBe(500);
             expect(response.headers.get('Cache-Control')).toBe('no-store');
             expect(await response.json()).toEqual({ error: 'Internal server error' });
+            // Whoever reads the server log can tell which list failed.
+            expect(logged.mock.calls[0][0]).toMatch(/recent finishes/i);
         } finally {
             testDb().exec('ALTER TABLE pgcr_players_gone RENAME TO pgcr_players');
             logged.mockRestore();

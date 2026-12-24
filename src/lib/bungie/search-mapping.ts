@@ -19,19 +19,19 @@ export interface ParsedSearchQuery {
 }
 
 export function parseQuery(query: string): ParsedSearchQuery {
-    const trimmed = query.trim();
-    const hashIndex = trimmed.indexOf('#');
+    const text = query.trim().replace(/\s*#\s*/, '#');
+    const hashIndex = text.indexOf('#');
 
     if (hashIndex === -1) {
-        return { text: trimmed, baseName: trimmed, partialCode: null, exactCode: null };
+        return { text, baseName: text, partialCode: null, exactCode: null };
     }
 
-    const baseName = trimmed.slice(0, hashIndex).trim();
-    const suffix = trimmed.slice(hashIndex + 1);
+    const baseName = text.slice(0, hashIndex);
+    const suffix = text.slice(hashIndex + 1);
     const partialCode = /^\d{1,3}$/.test(suffix) ? suffix : null;
     const exactCode = /^\d{4}$/.test(suffix) ? parseInt(suffix, 10) : null;
 
-    return { text: trimmed, baseName, partialCode, exactCode };
+    return { text, baseName, partialCode, exactCode };
 }
 
 function isValidMembership(member: DestinyUserSearchMembership): boolean {

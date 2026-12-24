@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { formatBungieDisplayName, searchPlayersByName } from '@/lib/db/queries';
 import type { PlayerSearchResult } from '@/lib/db/queries';
-import { parseQuery } from '@/lib/bungie/search-mapping';
+import { parseQuery, type ParsedSearchQuery } from '@/lib/bungie/search-mapping';
 import { withNoStore } from '@/lib/http/cache';
 
 interface SearchResponseResult {
@@ -14,9 +14,9 @@ interface SearchResponseResult {
     isExactNameMatch: boolean;
 }
 
-function formatResults(query: string, localResults: PlayerSearchResult[]): SearchResponseResult[] {
-    const lowerQuery = query.toLowerCase();
-    const nameOnly = parseQuery(query).baseName.toLowerCase();
+function formatResults(parsed: ParsedSearchQuery, localResults: PlayerSearchResult[]): SearchResponseResult[] {
+    const lowerQuery = parsed.text.toLowerCase();
+    const nameOnly = parsed.baseName.toLowerCase();
 
     return localResults.map((row) => {
         const baseName = row.bungieGlobalDisplayName || row.displayName || '';
@@ -42,13 +42,14 @@ export async function GET(request: NextRequest) {
     const query = (request.nextUrl.searchParams.get('query') || '').trim();
     const limit = Math.min(Math.max(parseInt(request.nextUrl.searchParams.get('limit') || '8', 10), 1), 20);
 
-    if (query.length < 2) {
+    const parsed = parseQuery(query);
+    if (parsed.text.length < 2) {
         return withNoStore(NextResponse.json({ query, results: [] }));
     }
 
     try {
-        const localResults = searchPlayersByName(query, limit);
-        const results = formatResults(query, localResults);
+        const localResults = searchPlayersByName(parsed.text, limit);
+        const results = formatResults(parsed, localResults);
 
         return withNoStore(NextResponse.json({ query, results }));
     } catch (error) {

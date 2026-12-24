@@ -226,8 +226,11 @@ describe('the player-name backfill script', () => {
 
     describe('its two numbers', () => {
         const nameless = [PLAYER, '4611686018490900003', '4611686018490900004'];
-        const named = async (args: string[]) => {
+        const storeNameless = () => {
             for (const membershipId of nameless) upsertPlayer({ ...asPlayer({ platform: 'steamy' }), membershipId });
+        };
+        const named = async (args: string[]) => {
+            storeNameless();
             await runBackfill({ bungieGlobalDisplayName: 'Skylark', bungieGlobalDisplayNameCode: 1234 }, args);
             return found('skylark').length;
         };
@@ -236,10 +239,36 @@ describe('the player-name backfill script', () => {
             expect(await named(['--limit', '2', '--concurrency', '1'])).toBe(2);
         });
 
+        it('let it do everybody when neither is given', async () => {
+            expect(await named([])).toBe(3);
+        });
+
+        // A typing mistake must not turn a small trial into a run over everybody.
         it.each([
-            ['--limit', 'abc'], ['--limit', '-1'], ['--limit', '0'], ['--limit'],
+            ['--limit', '0'], ['--limit', '-1'], ['--limit', 'abc'], ['--limit', '12abc'], ['--limit', '1.5'], ['--limit', ''],
+            ['--limit', '--dry-run'], ['--limit'],
+        ])('stop it before it does anything when --limit is no positive whole number: %s %s', async (...args) => {
+            storeNameless();
+            const players = () => testDb().prepare('SELECT * FROM players ORDER BY membership_id').all();
+            const before = players();
+            stubBungie({ userInfo: { bungieGlobalDisplayName: 'Skylark', bungieGlobalDisplayNameCode: 1234 } });
+            const request = vi.fn(globalThis.fetch);
+            vi.stubGlobal('fetch', request);
+            const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+            const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+            await runScript(() => import('../../scripts/backfill-player-names'), args);
+            await vi.waitFor(() => expect(exit).toHaveBeenCalled(), WAIT);
+
+            expect(exit.mock.calls).toEqual([[1]]);
+            expect(error).toHaveBeenCalledWith(expect.stringContaining('--limit'));
+            expect(request).not.toHaveBeenCalled();
+            expect(players()).toEqual(before);
+        });
+
+        it.each([
             ['--concurrency', 'abc'], ['--concurrency', '-1'], ['--concurrency', '0'], ['--concurrency'],
-        ])('are ignored when they are no positive number: %s %s', async (...args) => {
+        ])('fall back to the default when --concurrency is no positive number: %s %s', async (...args) => {
             expect(await named(args)).toBe(3);
         });
     });

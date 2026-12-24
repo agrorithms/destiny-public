@@ -54,6 +54,12 @@ describe('searchBungiePlayerClient', () => {
 
     it('answers nothing for a Base Name too short for Bungie', async () => {
         bungieAnswers({ searchResults: [found('1', 1234)], hasMore: true });
-        expect(await searchBungiePlayerClient('Sk#1234')).toEqual({ players: [], hasMore: false });
+        expect(await searchBungiePlayerClient('Sk')).toEqual({ players: [], hasMore: false });
+        expect((await searchBungiePlayerClient('Sky')).players).toHaveLength(1);
+    });
+
+    it('has no players and no more pages when Bungie answers with nothing in it', async () => {
+        bungieAnswers(undefined);
+        expect(await searchBungiePlayerClient('Skylark')).toEqual({ players: [], hasMore: false });
     });
 });

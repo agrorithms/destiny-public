@@ -36,4 +36,9 @@ describe('GET /api/players/search', () => {
             }],
         });
     });
+
+    it('needs two characters', async () => {
+        expect(await search('S')).toEqual({ query: 'S', results: [] });
+        expect((await search('Sp')).results).toHaveLength(1);
+    });
 });

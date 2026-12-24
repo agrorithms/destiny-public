@@ -254,6 +254,6 @@ function matchesText(row: SearchRow, text: string): boolean {
 
 /** True unless digits follow the `#` and the player's code doesn't start with them. */
 function matchesTypedCode(row: SearchRow, text: string): boolean {
-    const typedCode = /^[^#]*#(\d+)$/.exec(text)?.[1];
-    return typedCode === undefined || (/#(\d{4})$/.exec(row.displayName)?.[1] ?? '').startsWith(typedCode);
+    const typedCode = /#(\d+)$/.exec(text)?.[1];
+    return typedCode === undefined || /#(\d{4})$/.exec(row.displayName)?.[1].startsWith(typedCode) === true;
 }

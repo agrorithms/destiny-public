@@ -161,7 +161,7 @@ export interface BungiePlayerSearch {
  */
 export async function searchBungiePlayerClient(query: string): Promise<BungiePlayerSearch> {
     const parsed = parseQuery(query);
-    if (!parsed.baseName || parsed.baseName.length < 3) return { players: [], hasMore: false };
+    if (parsed.baseName.length < 3) return { players: [], hasMore: false };
 
     if (parsed.exactCode !== null) {
         const url = BungieEndpoints.searchDestinyPlayerByBungieName(-1);

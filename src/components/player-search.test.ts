@@ -60,8 +60,8 @@ describe('the list', () => {
     });
 
     it('lists a player both searches found once, where the local search put them', () => {
-        const state = bungie(local(type('Sky'), [sky1, sky2]), [sky2, sky3, sky1]);
-        expect(listed(state)).toEqual(['Sky#1111', 'Sky#2222', 'Sky#3333']);
+        const state = bungie(local(type('Sky'), [sky1, sky2]), [player('2', 'Sky#2222', 'from Bungie'), sky3, sky1]);
+        expect(viewSearch(state).rows).toEqual([sky1, sky2, sky3]);
     });
 
     it('puts an exact Bungie Name match on top, whichever search found it and whatever its case', () => {
@@ -115,6 +115,13 @@ describe('the list', () => {
         it('does not count a # with nothing, or no digits, after it', () => {
             expect(listed(local(type('Sky#'), [sky1, sky2]))).toEqual(['Sky#1111', 'Sky#2222']);
             expect(listed(local(type('Sky#x1'), [sky1]))).toEqual(['Sky#1111']);
+            expect(listed(local(type('Sky#2x'), [sky1]))).toEqual(['Sky#1111']);
+        });
+
+        it('takes the digits after the last # as the code, when a Base Name has one of its own', () => {
+            const odd = { ...player('7', 'x'), displayName: 'A#5555#1234', baseName: 'A#5555', secondaryDisplayName: 'odd' };
+            expect(listed(local(type('A#5555#12'), [odd]))).toEqual(['A#5555#1234']);
+            expect(listed(local(type('A#5555#55'), [odd]))).toEqual([]);
         });
     });
 
@@ -131,6 +138,8 @@ describe('the list', () => {
             const state = local(type('Sky'), [sky1, steam]);
             expect(listed(type('Skyw', state))).toEqual(['Other#6666']);
             expect(listed(type('kyl', settled))).toEqual(['Skylark#4444']);
+            const renamed = local(type('Sky'), [player('6', 'Skyward#6666', 'other')]);
+            expect(listed(type('SKYW', renamed))).toEqual(['Skyward#6666']);
         });
 
         it('narrows by a typed code too', () => {
@@ -360,7 +369,8 @@ describe('Enter', () => {
     });
 
     it('opens nobody on an answer when Enter was not pressed', () => {
-        expect(resolved(local(type('Sky#1111'), [sky1]))).toBeNull();
+        const state = local(type('Sky#1111'), [sky1]);
+        expect(resolveRememberedEnter(state)).toEqual({ state, open: null });
     });
 
     it('does not reopen a list closed by Escape', () => {
@@ -442,6 +452,7 @@ describe('the messages', () => {
         const more = { hasMore: true };
         expect(messages(bungie(local(type('Sky'), [sky1]), [sky3], more))).toEqual([{ text: MORE }]);
         expect(messages(bungie(type('Sky'), [sky3], more))).toEqual([{ text: 'Searching…' }, { text: MORE }]);
+        expect(messages(bungie(type('Sky#9'), [], more))).toEqual([{ text: 'Searching…' }]);
         expect(messages(bungie(local(type('Sky#9'), []), [], more))).toEqual([{ text: 'No players found' }, { text: MORE }]);
     });
 });

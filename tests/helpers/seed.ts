@@ -27,10 +27,10 @@ export { hoursAgo };
  */
 export type SeedMember = string | SeedMemberStats;
 
-/** `characterClass` defaults to 'Warlock'; the stats default to the run-level ones. */
+/** `characterClass` defaults to 'Warlock' and `membershipType` to 3; the stats default to the run-level ones. */
 export type SeedMemberStats = { membershipId: string } & Pick<
     EntryOptions,
-    'kills' | 'deaths' | 'assists' | 'characterClass'
+    'kills' | 'deaths' | 'assists' | 'characterClass' | 'membershipType'
 >;
 
 export interface SeedRunOptions {
@@ -116,7 +116,7 @@ export function seedRun(options: SeedRunOptions): void {
         members.map((member) => ({
             instanceId,
             membershipId: member.membershipId,
-            membershipType: 3,
+            membershipType: member.membershipType ?? 3,
             displayName: `Guardian-${member.membershipId}`,
             bungieGlobalDisplayName: `Guardian-${member.membershipId}`,
             characterClass: member.characterClass ?? 'Warlock',

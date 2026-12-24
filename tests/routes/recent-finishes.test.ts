@@ -3,7 +3,7 @@ import { GET } from '@/app/api/recent-finishes/route';
 import type { RecentFinish } from '@/lib/db/queries';
 import { resetTestDb } from '../helpers/db';
 import { DP_EPIC, NON_RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../helpers/pgcr-builder';
-import { seedRun, seedRunEndingAt, type SeedRunOptions } from '../helpers/seed';
+import { seedPlayer, seedRun, seedRunEndingAt, type SeedRunOptions } from '../helpers/seed';
 
 /**
  * GET /api/recent-finishes, the list behind the homepage's Just Finished panel (#312): which runs
@@ -181,5 +181,48 @@ describe('what a row says', () => {
         seedFinish('102', { endedAgo: 3 * MINUTE, activityHash: DP_EPIC, difficultyTier: 0 });
 
         expect((await finishes()).map((finish) => finish.difficulty)).toEqual(['normal', 'master', 'epic']);
+    });
+
+    it('names only the players who finished, by their full Name#Code', async () => {
+        seedPlayer('p1', 'Alpha', 4242);
+        seedPlayer('p2', 'Bravo', 7);
+        seedPlayer('p3', 'Leaver', 1234);
+        seedFinish('100', { endedAgo: MINUTE, completedBy: ['p2', 'p1'], incompleteBy: ['p3'] });
+        seedFinish('101', { endedAgo: 2 * MINUTE, completedBy: ['p3'] });
+
+        expect((await finishes()).map((finish) => finish.finishers)).toEqual([
+            [
+                { membershipId: 'p1', membershipType: 3, displayName: 'Alpha#4242' },
+                { membershipId: 'p2', membershipType: 3, displayName: 'Bravo#0007' },
+            ],
+            [{ membershipId: 'p3', membershipType: 3, displayName: 'Leaver#1234' }],
+        ]);
+    });
+
+    it('totals the kills and deaths of everyone who took part, finishers or not', async () => {
+        seedFinish('100', {
+            endedAgo: MINUTE,
+            completedBy: [{ membershipId: 'p1', kills: 100, deaths: 3 }, { membershipId: 'p2', kills: 20, deaths: 0 }],
+            incompleteBy: [{ membershipId: 'p3', kills: 5, deaths: 11 }],
+        });
+
+        expect(await finishes()).toMatchObject([{ kills: 125, deaths: 14 }]);
+    });
+
+    // Bungie's report gives about one finisher in 200 the type 0, which no profile page accepts.
+    it("sends the player's own membership type when the report's is 0", async () => {
+        seedPlayer('p1', 'Alpha', 4242); // type 3
+        seedFinish('100', { endedAgo: MINUTE, completedBy: [{ membershipId: 'p1', membershipType: 0 }] });
+
+        expect((await finishes())[0].finishers).toMatchObject([{ membershipId: 'p1', membershipType: 3 }]);
+    });
+
+    // A run is stored just before the players it introduces, and its report holds no code.
+    it('names a finisher the Tracker has no player for from the report, without a code', async () => {
+        seedFinish('100', { endedAgo: MINUTE, completedBy: [{ membershipId: 'p9', membershipType: 2 }] });
+
+        expect((await finishes())[0].finishers).toEqual([
+            { membershipId: 'p9', membershipType: 2, displayName: 'Guardian-p9' },
+        ]);
     });
 });

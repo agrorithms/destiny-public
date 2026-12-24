@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bulkUpsertPlayers, searchPlayersByName, upsertPlayer } from '@/lib/db/queries';
+import { prepareNameWrite } from '@/lib/db/search-names';
 import type { PlayerInfo } from '@/lib/bungie/types';
 import { bungieEnvelope, bungieError } from '../helpers/bungie-profile-builder';
 import { resetTestDb, testDb } from '../helpers/db';
@@ -165,6 +166,23 @@ describe.each([
         await write({});
         expect(found('skylark')).toEqual([PLAYER]);
         expect(found('steamy')).toEqual([PLAYER]);
+    });
+});
+
+describe('the search columns', () => {
+    const stored = () => testDb().prepare('SELECT search_name, search_platform_name FROM players').all();
+
+    it('hold the Platform Name only when it differs from the Base Name, ignoring case', () => {
+        upsertPlayer(asPlayer({ base: 'Skylark', platform: 'SKYLARK' }));
+        expect(stored()).toEqual([{ search_name: 'skylark', search_platform_name: null }]);
+        upsertPlayer(asPlayer({ platform: 'Steamy' }));
+        expect(stored()).toEqual([{ search_name: 'skylark', search_platform_name: 'steamy' }]);
+    });
+
+    it('are left alone when the player whose names are written is gone', () => {
+        const rename = prepareNameWrite(testDb(), 'UPDATE players SET bungie_global_display_name = ? WHERE membership_id = ?');
+        expect(() => rename('Skylark', PLAYER)).not.toThrow();
+        expect(stored()).toEqual([]);
     });
 });
 

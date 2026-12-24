@@ -700,9 +700,6 @@ export interface PlayerSearchResult {
     bungieGlobalDisplayNameCode: number | null;
 }
 
-/** Sorts after every character a name can hold, so `key` to `key + this` is every longer name. */
-const AFTER_ANY_CHARACTER = '\u{10FFFF}';
-
 /**
  * Tracked Players whose Base Name or Platform Name is, or starts with, the text typed: exact names
  * first, then Bungie Names before Platform Names, then whoever was in a raid most recently. Up to
@@ -721,9 +718,11 @@ export function searchPlayersByName(query: string, limit: number = 10): PlayerSe
     // `99` is any code from 9900 to 9999.
     const codeRange = code ? [Number(code.padEnd(4, '0')), Number(code.padEnd(4, '9'))] : [];
     const columns = code ? ['search_name'] : ['search_name', 'search_platform_name'];
+    // The last character there is, so the range is every name that goes on after `name`.
+    const longerNames = [name, `${name}\u{10FFFF}`];
     const groups = [
         ...columns.map((column) => ({ match: `${column} = ?`, names: [name] })),
-        ...columns.map((column) => ({ match: `${column} > ? AND ${column} < ?`, names: [name, name + AFTER_ANY_CHARACTER] })),
+        ...columns.map((column) => ({ match: `${column} > ? AND ${column} < ?`, names: longerNames })),
     ];
 
     const found = new Map<string, PlayerSearchResult>();
@@ -742,7 +741,8 @@ export function searchPlayersByName(query: string, limit: number = 10): PlayerSe
       ORDER BY last_seen_at DESC
     `).all(...names, ...codeRange, limit) as PlayerSearchResult[];
         for (const row of rows) {
-            if (!found.has(row.membershipId)) found.set(row.membershipId, row);
+            // One found already keeps its earlier place.
+            found.set(row.membershipId, row);
         }
     }
     return [...found.values()].slice(0, limit);

@@ -128,8 +128,8 @@ const state: ScannerState = {
 // Separate client pool and rate limiters for the scanner
 let scannerClientPool: ScannerClientPool | null = null;
 let scannerClientPoolSignature: string | null = null;
-let scannerStmtDbRef: ReturnType<typeof getDb> | null = null;
-let scannerInsertManyPlayersTx: ((entries: ScannerPlayerEntry[]) => void) | null = null;
+// Prepared once per connection; `db` is the one it belongs to.
+let playerUpsert: { db: ReturnType<typeof getDb>; upsertAll: (entries: ScannerPlayerEntry[]) => void } | null = null;
 
 // =====================
 // CLIENT SETUP
@@ -265,8 +265,7 @@ function getScannerPlayerUpsertTransaction(): (entries: ScannerPlayerEntry[]) =>
     const db = getDb();
 
     // Rebuild prepared statements if DB instance changes (for safety in long-lived runtimes).
-    if (!scannerInsertManyPlayersTx || scannerStmtDbRef !== db) {
-        scannerStmtDbRef = db;
+    if (playerUpsert?.db !== db) {
         const upsertPlayer = prepareNameWrite(db, `
       INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code, discovered_at, is_active)
       VALUES (?, ?, ?, ?, ?, unixepoch(), 1)
@@ -276,7 +275,7 @@ function getScannerPlayerUpsertTransaction(): (entries: ScannerPlayerEntry[]) =>
         bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, players.bungie_global_display_name_code)
     `);
 
-        scannerInsertManyPlayersTx = db.transaction((entries: ScannerPlayerEntry[]) => {
+        const upsertAll = db.transaction((entries: ScannerPlayerEntry[]) => {
             for (const entry of entries) {
                 if (!isValidMembershipType(entry.membershipType)) continue;
                 upsertPlayer(
@@ -288,9 +287,10 @@ function getScannerPlayerUpsertTransaction(): (entries: ScannerPlayerEntry[]) =>
                 );
             }
         });
+        playerUpsert = { db, upsertAll };
     }
 
-    return scannerInsertManyPlayersTx;
+    return playerUpsert.upsertAll;
 }
 
 // =====================

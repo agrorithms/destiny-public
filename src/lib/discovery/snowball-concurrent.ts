@@ -8,48 +8,10 @@ import { processWithConcurrency } from '../utils/concurrent';
 import type { PlayerInfo } from '../bungie/types';
 
 const VALID_MEMBERSHIP_TYPES = new Set([1, 2, 3, 5, 6]);
-let discoveryUpsertDbRef: ReturnType<typeof getDb> | null = null;
-let discoveryBulkUpsertTx: ((players: PlayerInfo[]) => void) | null = null;
 
 function isValidMembershipType(type: number): boolean {
     return VALID_MEMBERSHIP_TYPES.has(Number(type));
 }
-
-function getDiscoveryBulkUpsertTransaction(): (players: PlayerInfo[]) => void {
-    const db = getDb();
-
-    if (!discoveryBulkUpsertTx || discoveryUpsertDbRef !== db) {
-        discoveryUpsertDbRef = db;
-        const upsertPlayer = prepareNameWrite(db, `
-    INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code, discovered_at, is_active)
-    VALUES (?, ?, ?, ?, ?, unixepoch(), 1)
-    ON CONFLICT(membership_id) DO UPDATE SET
-      display_name = COALESCE(excluded.display_name, players.display_name),
-      bungie_global_display_name = COALESCE(excluded.bungie_global_display_name, players.bungie_global_display_name),
-      bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, players.bungie_global_display_name_code)
-  `);
-
-        discoveryBulkUpsertTx = db.transaction((entries: PlayerInfo[]) => {
-            for (const p of entries) {
-                if (!isValidMembershipType(p.membershipType)) continue;
-                upsertPlayer(
-                    p.membershipId,
-                    p.membershipType,
-                    p.displayName,
-                    p.bungieGlobalDisplayName || null,
-                    p.bungieGlobalDisplayNameCode || null
-                );
-            }
-        });
-    }
-
-    if (!discoveryBulkUpsertTx) {
-        throw new Error('Failed to initialize discovery upsert transaction');
-    }
-
-    return discoveryBulkUpsertTx;
-}
-
 
 // =====================
 // TYPES
@@ -199,8 +161,27 @@ function bulkUpsertDiscoveredPlayers(
     players: PlayerInfo[]
 ): void {
     if (players.length === 0) return;
-    const insertMany = getDiscoveryBulkUpsertTransaction();
-    insertMany(players);
+    const db = getDb();
+    const upsertPlayer = prepareNameWrite(db, `
+    INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code, discovered_at, is_active)
+    VALUES (?, ?, ?, ?, ?, unixepoch(), 1)
+    ON CONFLICT(membership_id) DO UPDATE SET
+      display_name = COALESCE(excluded.display_name, players.display_name),
+      bungie_global_display_name = COALESCE(excluded.bungie_global_display_name, players.bungie_global_display_name),
+      bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, players.bungie_global_display_name_code)
+  `);
+    db.transaction(() => {
+        for (const p of players) {
+            if (!isValidMembershipType(p.membershipType)) continue;
+            upsertPlayer(
+                p.membershipId,
+                p.membershipType,
+                p.displayName,
+                p.bungieGlobalDisplayName || null,
+                p.bungieGlobalDisplayNameCode || null
+            );
+        }
+    })();
 }
 
 // =====================

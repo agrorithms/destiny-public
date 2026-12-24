@@ -67,16 +67,17 @@ describe('the fill, stopped partway', () => {
         forget();
         const progress: number[] = [];
         expect(() => fillSearchNames(testDb(), {
-            batchSize: 2,
+            batchSize: 3,
             onBatch: ({ checked }) => {
                 progress.push(checked);
-                if (checked === 4) throw new Error('stopped');
+                if (progress.length === 1) throw new Error('stopped');
             },
         })).toThrow('stopped');
-        expect(progress).toEqual([2, 4]);
-        expect(countPlayersLeftToFill(testDb())).toBe(1);
+        expect(progress).toEqual([3]);
+        expect(countPlayersLeftToFill(testDb())).toBe(2);
 
-        expect(fillSearchNames(testDb(), { batchSize: 2 })).toBe(1);
+        expect(fillSearchNames(testDb(), { batchSize: 3, onBatch: ({ checked }) => progress.push(checked) })).toBe(2);
+        expect(progress).toEqual([3, 3, 5]);
         expect(countPlayersLeftToFill(testDb())).toBe(0);
         expect(found('sky').sort()).toEqual(['2', '3', '4', '5']);
         expect(fillSearchNames(testDb(), { batchSize: 2 })).toBe(0);

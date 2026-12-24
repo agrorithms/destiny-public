@@ -26,9 +26,9 @@ beforeEach(() => {
 afterEach(() => { prepareSpy.mockRestore(); });
 
 /** The plan of each statement `query` runs, without the lines that name no table. */
-function plansOf(query: string): string[][] {
+function plansOf(query: string, limit?: number): string[][] {
     prepareSpy.mockClear();
-    searchPlayersByName(query);
+    searchPlayersByName(query, limit);
     const statements = prepareSpy.mock.calls.map(([sql]) => sql);
     return statements.map((sql) => {
         const statement = testDb().prepare(`EXPLAIN QUERY PLAN ${sql}`);
@@ -54,5 +54,10 @@ describe('the plan of a local player search', () => {
             expect(plan).toContainEqual(expect.stringMatching(new RegExp(`^SEARCH players USING COVERING INDEX ${indexes[i]} \\(`)));
             expect(plan).toContainEqual('SEARCH players USING INTEGER PRIMARY KEY (rowid=?)');
         });
+    });
+
+    it('stops once it has enough players, without reading the longer names', () => {
+        expect(plansOf('skylark', 1)).toHaveLength(1);
+        expect(plansOf('skylark', 2)).toHaveLength(4);
     });
 });

@@ -64,7 +64,7 @@ export interface NameSearch {
 /** What the local search looks for. Text after a `#` that is no code belongs to the name: `C#dev`. */
 export function parseNameSearch(query: string): NameSearch {
     const { text } = parseQuery(query);
-    const [, name, digits] = /^(.*)#(\d*)$/.exec(text) ?? [null, text, ''];
+    const [, name, digits] = /(.*)#(\d*)$/.exec(text) ?? [null, text, ''];
     return { name: toSearchKey(name), code: digits || null };
 }
 

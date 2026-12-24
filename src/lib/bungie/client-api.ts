@@ -152,7 +152,10 @@ export async function fetchLinkedProfilesClient(
 
 /**
  * Search Bungie for a player by Bungie name. Mirrors the (now-removed) server fallback:
- * exact lookup when a full 4-digit code is given, prefix search otherwise.
+ * exact lookup when a full 4-digit code is given, name search otherwise.
+ *
+ * Despite `displayNamePrefix`, on prod the name search returned only players whose whole Base Name
+ * matches, ignoring case. Only its first page is read; `hasMore` says when there are further ones.
  */
 export async function searchBungiePlayerClient(query: string): Promise<BungiePlayerSearch> {
     const parsed = parseQuery(query);

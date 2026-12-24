@@ -51,7 +51,7 @@ test.beforeAll(async () => {
 const START = '/leaderboard';
 const profileOf = (membershipId: string) => new RegExp(`/player/3/${membershipId}$`);
 
-async function expectStillAtStart(page: Page): Promise<void> {
+function expectStillAtStart(page: Page): void {
     expect(new URL(page.url()).pathname).toBe(START);
 }
 
@@ -279,7 +279,7 @@ test.describe('Enter', () => {
         await search.box.press('ArrowDown');
         await expect(search.rows).toHaveCount(3);
         await expect.poll(search.highlighted).toContain('Shared94#');
-        await expectStillAtStart(page);
+        expectStillAtStart(page);
     });
 
     for (const [how, press] of [
@@ -294,7 +294,7 @@ test.describe('Enter', () => {
             await search.box.fill(TARGET_NAME);
             await press(search);
             await expect.poll(() => search.local.asked).toContain(TARGET_NAME);
-            await expectStillAtStart(page);
+            expectStillAtStart(page);
 
             await search.local.release(TARGET_NAME);
             await expect(page).toHaveURL(profileOf(TARGET.membershipId));
@@ -316,7 +316,7 @@ test.describe('Enter', () => {
         await expect(search.row(TARGET_NAME)).toBeVisible();
         await expect(search.status).toHaveText('');
         await expect(search.box).toHaveValue('Target94#940');
-        await expectStillAtStart(page);
+        expectStillAtStart(page);
     });
 
     for (const [how, leave] of [
@@ -339,7 +339,7 @@ test.describe('Enter', () => {
             await search.box.focus();
             await search.box.press('ArrowDown');
             await expect(search.row(TARGET_NAME)).toBeVisible();
-            await expectStillAtStart(page);
+            expectStillAtStart(page);
         });
     }
 

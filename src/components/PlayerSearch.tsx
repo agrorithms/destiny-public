@@ -19,8 +19,8 @@ import {
     typed,
     viewSearch,
     type SearchOutcome,
-    type SearchSource,
     type SearchState,
+    type Submission,
 } from './player-search';
 
 const LOCAL_DELAY_MS = 250;
@@ -42,21 +42,22 @@ export default function PlayerSearch() {
     // The same state, for the timers and answers that outlive the render they started in.
     const latestRef = useRef<SearchState>(EMPTY_SEARCH);
 
-    const update = useCallback((next: SearchState) => {
-        latestRef.current = next;
-        setSearch(next);
+    const update = useCallback((change: (latest: SearchState) => SearchState) => {
+        latestRef.current = change(latestRef.current);
+        setSearch(latestRef.current);
     }, []);
 
     const openPlayer = useCallback((row: SearchRow) => {
         setQuery('');
-        update(EMPTY_SEARCH);
+        update(() => EMPTY_SEARCH);
         router.push(`/player/${row.membershipType}/${row.membershipId}`);
     }, [router, update]);
 
-    const receive = useCallback((source: SearchSource, outcome: SearchOutcome) => {
-        const { state, open } = resolveRememberedEnter(answered(latestRef.current, source, outcome));
+    /** For the changes that may open a player. */
+    const submit = useCallback((change: (latest: SearchState) => Submission) => {
+        const { state, open } = change(latestRef.current);
         if (open) openPlayer(open);
-        else update(state);
+        else update(() => state);
     }, [openPlayer, update]);
 
     const { text } = search;
@@ -68,14 +69,14 @@ export default function PlayerSearch() {
 
         const localTimer = setTimeout(async () => {
             const outcome = await searchTracker(text, signal);
-            if (!signal.aborted) receive('local', outcome);
+            if (!signal.aborted) submit((latest) => resolveRememberedEnter(answered(latest, 'local', outcome)));
         }, LOCAL_DELAY_MS);
 
         const bungieTimer = setTimeout(async () => {
             if (!shouldAskBungie(latestRef.current)) return;
-            update(askedBungie(latestRef.current));
+            update(askedBungie);
             const outcome = await searchBungie(text);
-            if (!signal.aborted) receive('bungie', outcome);
+            if (!signal.aborted) submit((latest) => resolveRememberedEnter(answered(latest, 'bungie', outcome)));
         }, BUNGIE_DELAY_MS);
 
         return () => {
@@ -83,10 +84,10 @@ export default function PlayerSearch() {
             clearTimeout(localTimer);
             clearTimeout(bungieTimer);
         };
-    }, [text, receive, update]);
+    }, [text, submit, update]);
 
     const leave = useCallback(() => {
-        if (latestRef.current.text) update(left(latestRef.current));
+        update((latest) => (latest.text ? left(latest) : latest));
     }, [update]);
 
     useEffect(() => {
@@ -112,16 +113,14 @@ export default function PlayerSearch() {
 
     const onSubmit = (event: FormEvent) => {
         event.preventDefault();
-        const submission = submitted(focused(latestRef.current));
-        if (submission.open) openPlayer(submission.open);
-        else update(submission.state);
+        submit((latest) => submitted(focused(latest)));
     };
 
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
         if (!canSearch(text)) return;
-        if (event.key === 'ArrowDown') update(moved(latestRef.current, 1));
-        else if (event.key === 'ArrowUp') update(moved(latestRef.current, -1));
-        else if (event.key === 'Escape') update(dismissed(latestRef.current));
+        if (event.key === 'ArrowDown') update((latest) => moved(latest, 1));
+        else if (event.key === 'ArrowUp') update((latest) => moved(latest, -1));
+        else if (event.key === 'Escape') update(dismissed);
         else return;
         event.preventDefault();
     };
@@ -133,9 +132,9 @@ export default function PlayerSearch() {
                     value={query}
                     onChange={(e) => {
                         setQuery(e.target.value);
-                        update(typed(latestRef.current, e.target.value));
+                        update((latest) => typed(latest, e.target.value));
                     }}
-                    onFocus={() => update(focused(latestRef.current))}
+                    onFocus={() => update(focused)}
                     onKeyDown={onKeyDown}
                     type="text"
                     role="combobox"
@@ -222,7 +221,6 @@ function PlayerOption({ row, highlighted, onOpen }: {
     highlighted: boolean;
     onOpen: (row: SearchRow) => void;
 }) {
-    const otherName = row.secondaryDisplayName || row.baseName;
     return (
         <div
             id={optionId(row.membershipId)}
@@ -234,7 +232,7 @@ function PlayerOption({ row, highlighted, onOpen }: {
             <div className="ui-text-primary">{row.displayName}</div>
             <div className="text-xs ui-text-muted">
                 {getMembershipTypeLabel(row.membershipType)}
-                {otherName && otherName.toLowerCase() !== row.displayName.toLowerCase() ? ` • ${otherName}` : ''}
+                {row.secondaryDisplayName.toLowerCase() !== row.displayName.toLowerCase() ? ` • ${row.secondaryDisplayName}` : ''}
             </div>
         </div>
     );

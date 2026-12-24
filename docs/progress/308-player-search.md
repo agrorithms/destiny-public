@@ -3,8 +3,8 @@
 Spec: [#308](https://github.com/agrorithms/destiny-public/issues/308). Out of scope: #309.
 
 ### Run state — #308
-Path full · UI yes · base main @ 14ad04c · models: defaults · pass: simplify (in progress); implement done @ af13478
-Suite: not run · Mutation: 100% overall (220/220) @ 3579847
+Path full · UI yes · base main @ 14ad04c · models: defaults · pass: review (in progress); simplify done @ 9300857
+Suite: pass @ 2114e52 (e2e 279, visual:check 86) · Mutation: 100% overall (220/220) @ 3579847, stale since simplify
 Decisions:
 - Start (2026-12-24): seams approved, with the eight gap decisions and the defaults below. `CONTEXT.md` glossary entries are the first commit. `AGENTS.md` is left alone.
 Open findings:

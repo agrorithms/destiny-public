@@ -44,21 +44,24 @@ Defaults:
 
 ## Files
 
+0. Commit gate
+   - [x] `eslint.config.mjs`: skip the gitignored `docs/handoffs/`; a script there failed lint and blocked every commit
+
 1. Combobox roles, red then green
-   - [ ] `e2e/support/player-search.ts` (new): both searches held and released by the spec
-   - [ ] `e2e/player-search.spec.ts` (new): the two screen reader specs
-   - [ ] `src/components/PlayerSearch.tsx`: combobox, listbox, options, status region
+   - [x] `e2e/support/player-search.ts` (new): both searches held and released by the spec
+   - [x] `e2e/player-search.spec.ts` (new): the two screen reader specs
+   - [x] `src/components/PlayerSearch.tsx`: combobox, listbox, options, status region
 2. Normalised search text, red then green
-   - [ ] `src/lib/bungie/search-mapping.test.ts` (new)
-   - [ ] `tests/routes/player-search.test.ts` (new)
-   - [ ] `src/lib/bungie/search-mapping.ts`
-   - [ ] `src/app/api/players/search/route.ts`
+   - [x] `src/lib/bungie/search-mapping.test.ts` (new)
+   - [x] `tests/routes/player-search.test.ts` (new)
+   - [x] `src/lib/bungie/search-mapping.ts`
+   - [x] `src/app/api/players/search/route.ts`
 3. Bungie's "more pages", red then green
-   - [ ] `src/lib/bungie/client-api.test.ts` (new)
-   - [ ] `src/lib/bungie/types.ts`, `src/lib/bungie/client-api.ts`
+   - [x] `src/lib/bungie/client-api.test.ts` (new)
+   - [x] `src/lib/bungie/types.ts`, `src/lib/bungie/client-api.ts`
 4. The pure module, red then green per group (list, Enter, messages)
-   - [ ] `src/components/player-search.test.ts` (new)
-   - [ ] `src/components/player-search.ts` (new)
+   - [x] `src/components/player-search.test.ts` (new)
+   - [x] `src/components/player-search.ts` (new)
 5. Behaviour specs, red then green
    - [ ] `e2e/player-search.spec.ts`
    - [ ] `src/components/PlayerSearch.tsx`: rewrite over the pure module
@@ -67,3 +70,31 @@ Defaults:
    - [ ] `docs/e2e-coverage.md`
 
 ## Red runs and bite proofs
+
+Red runs:
+
+| What | Red | Commit |
+| --- | --- | --- |
+| Screen reader specs (Playwright) | 2 of 2: no combobox role | `2b06368` |
+| `parseQuery` and the route | 8 of 11 | `ab48796` |
+| Bungie's more pages | 2 of 6 | `95b2f04` |
+| Pure module: list, highlight, closing | 27 of 31 (typed stub) | `6355649` |
+| Pure module: Enter | 11 of 19 | `7c885cb` |
+| Pure module: messages | 11 of 15 | `e0c64d9` |
+| Behaviour specs (Playwright) | 20 of 22, against the old component with the roles added | the red commit after `1c660d4` |
+
+What the behaviour specs showed on the old component:
+
+- Tracked Player hidden when Bungie answers first: 0 rows, 1 expected.
+- Finished name, Bungie first: 2 rows, 1 expected. **Local first passed**, so it needs a break.
+- Rows that still match while loading: gone.
+- Earlier exact match: Bungie never asked for the next text.
+- "No players found" while Bungie was still pending.
+- Early Enter: opened the first player of the previous list.
+- Enter on a shared Base Name: opened one of them.
+- Early Enter and early Search button on a full Bungie Name: opened nobody.
+- First row highlighted by itself. List reopened after Escape. Box not cleared after opening.
+
+Red for a reason other than the one the spec is about, or green, so each needs a break: local answering
+first; `Name #1234` (fixed by the earlier parser commit); one search failing; an Enter cancelled by typing,
+Escape, clicking elsewhere and tabbing out; scrolling to the highlight; the phone layout.

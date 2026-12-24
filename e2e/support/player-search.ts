@@ -48,6 +48,8 @@ class Gates {
 }
 
 export interface PlayerSearchDriver {
+    /** Loads a page and waits until it is hydrated: text typed before that is lost. */
+    open(path: string): Promise<void>;
     box: Locator;
     button: Locator;
     list: Locator;
@@ -132,6 +134,12 @@ export async function drivePlayerSearch(page: Page): Promise<PlayerSearchDriver>
     const list = page.getByRole('listbox', { name: 'Players' });
 
     return {
+        open: async (path) => {
+            // The nav's own stats strip, beside the box, fetches from an effect.
+            const hydrated = page.waitForRequest('**/api/live-stats*');
+            await page.goto(path);
+            await hydrated;
+        },
         box,
         button: page.getByRole('button', { name: 'Search', exact: true }),
         list,

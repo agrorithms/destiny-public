@@ -8,8 +8,7 @@
  */
 
 import { isScopeComputed, type RaidScopeStats, type RaidStatsFrameRow } from '@/lib/db/queries';
-import { formatRunDuration } from '@/lib/utils/helpers';
-import { plural } from '../gos10k/plural-copy';
+import { formatRunDuration, plural } from '@/lib/utils/helpers';
 import { formatShare } from '../gos10k/share-copy';
 import type { ActivityRange } from './activity-range';
 import { ACTIVITY_SCOPES, type ActivityScopeOption } from './activity-scope';

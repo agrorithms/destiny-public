@@ -1305,7 +1305,10 @@ export interface RecentFinish {
     instanceId: string;
     raidName: string;
     difficulty: Difficulty;
-    /** A Checkpoint Run rather than a Full Clear. */
+    /**
+     * A Checkpoint Run rather than a Full Clear. A finish the data can't show to be a Full Clear counts
+     * as one, so every Morgeth Pantheon finish does: Bungie never reports a fresh start for it.
+     */
     checkpoint: boolean;
     durationSeconds: number;
     /** Unix seconds. Can be a little in the future (see {@link FUTURE_ENDED_SKEW_SECONDS}). */
@@ -1345,9 +1348,10 @@ interface RecentFinishMemberRow {
  * The latest Recent Finishes, for the homepage's Just Finished panel (#312): those that ended in the
  * last 30 minutes, then, in whatever places are left, the most recently ended older ones.
  *
- * Both reads are a range on `ended_at`, through whichever index led by it (or by raid, then it) the
- * planner picks; `fetched_at` has no index and needs none, since one window holds few runs. Plans
- * and times: docs/progress/312-just-finished-panel.md.
+ * Both reads are bounded by `ended_at`, whichever index the planner picks: one that starts with
+ * `ended_at`, or `idx_pgcrs_raid_ended`, where it reads the same `ended_at` range within each raid in
+ * turn. `fetched_at` has no index and needs none, since one window holds few runs. Plans and times:
+ * docs/progress/312-just-finished-panel.md.
  */
 export function getRecentFinishes(): RecentFinish[] {
     const db = getDb();

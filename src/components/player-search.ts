@@ -125,6 +125,7 @@ export function answered(state: SearchState, source: SearchSource, outcome: Sear
 /** Whether the Bungie search is still worth sending for the current text. */
 export function shouldAskBungie(state: SearchState): boolean {
     return parseQuery(state.text).baseName.length >= MIN_BUNGIE_BASE_NAME
+        && !isTypedCodeTooLong(state.text)
         && !state.local?.rows.some((row) => isExactMatch(row, state.text));
 }
 
@@ -132,8 +133,12 @@ export function askedBungie(state: SearchState): SearchState {
     return { ...state, bungieAsked: true };
 }
 
-/** The arrow keys: one row down (1) or up (-1), from the last row to the first and back. */
-export function moved(state: SearchState, step: 1 | -1): SearchState {
+/**
+ * The arrow keys: one row down (1) or up (-1), from the last row to the first and back. They
+ * cancel a remembered Enter, or the next answer would open whichever row had been arrowed to.
+ */
+export function moved(latest: SearchState, step: 1 | -1): SearchState {
+    const state = { ...latest, enterRemembered: false };
     if (state.closed) return step === 1 ? { ...state, closed: null } : state;
     const rows = listRows(state);
     if (rows.length === 0) return state;
@@ -233,4 +238,9 @@ function matchesText(row: SearchRow, text: string): boolean {
 function matchesTypedCode(row: SearchRow, text: string): boolean {
     const typedCode = /#(\d+)$/.exec(text)?.[1];
     return typedCode === undefined || /#(\d{4})$/.exec(row.displayName)?.[1].startsWith(typedCode) === true;
+}
+
+/** Every code has exactly four digits, zeros in front included, so nobody can match a longer one. */
+function isTypedCodeTooLong(text: string): boolean {
+    return /#\d{5,}$/.test(text);
 }

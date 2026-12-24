@@ -369,3 +369,93 @@ describe('Enter', () => {
         expect(state.enterRemembered).toBe(true);
     });
 });
+
+describe('the messages', () => {
+    const messages = (state: SearchState) => viewSearch(state).messages;
+    const failed = { error: 'Search failed (500)' };
+    const bungieDown = { error: 'Bungie API is under maintenance.' };
+    const MORE = 'More players on Bungie. Keep typing or add the #code.';
+
+    it('say it is searching while there is nothing to show, never that nobody was found', () => {
+        const pending = [
+            type('Sky'),
+            local(type('Sky'), []),
+            bungie(type('Sky'), []),
+            local(type('Sky'), [], failed),
+            bungie(type('Sky'), [], bungieDown),
+        ];
+        for (const state of pending) expect(messages(state)).toEqual([{ text: 'Searching…' }]);
+    });
+
+    it('say Bungie is being searched under local results', () => {
+        expect(messages(local(type('Sky'), [sky1]))).toEqual([{ text: 'Searching Bungie…' }]);
+        expect(messages(askedBungie(local(type('Sky'), [sky1])))).toEqual([{ text: 'Searching Bungie…' }]);
+    });
+
+    it('say it is searching under rows shown before the local search answers', () => {
+        expect(messages(type('Skyl', local(type('Sky'), [skylark])))).toEqual([{ text: 'Searching…' }]);
+        expect(messages(bungie(type('Sky'), [sky3]))).toEqual([{ text: 'Searching…' }]);
+    });
+
+    it('say nothing when both searches have finished with results', () => {
+        expect(messages(bungie(local(type('Sky'), [sky1]), []))).toEqual([]);
+    });
+
+    it('say nothing when Bungie is not asked: the text is too short, or the player was found', () => {
+        expect(messages(local(type('Sk'), [sky1]))).toEqual([]);
+        expect(messages(local(type('Sky#1111'), [sky1]))).toEqual([]);
+    });
+
+    it('still say Bungie is being searched when it was asked before the exact match was found', () => {
+        expect(messages(local(askedBungie(type('Sky#1111')), [sky1]))).toEqual([{ text: 'Searching Bungie…' }]);
+    });
+
+    it('say nobody was found once both searches have finished', () => {
+        expect(messages(bungie(local(type('Sky'), []), []))).toEqual([{ text: 'No players found' }]);
+        expect(messages(local(type('Sk'), []))).toEqual([{ text: 'No players found' }]);
+    });
+
+    it('say no tracked player was found, and why, when Bungie failed', () => {
+        expect(messages(bungie(local(type('Sky'), []), [], bungieDown)))
+            .toEqual([{ text: 'No tracked players found' }, { text: bungieDown.error, isError: true }]);
+    });
+
+    it('give the Bungie error under local results', () => {
+        expect(messages(bungie(local(type('Sky'), [sky1]), [], bungieDown))).toEqual([{ text: bungieDown.error, isError: true }]);
+    });
+
+    it('give no error when the local search failed and Bungie returned results', () => {
+        expect(messages(bungie(local(type('Sky'), [], failed), [sky3]))).toEqual([]);
+    });
+
+    it('give both errors when both searches failed', () => {
+        expect(messages(bungie(local(type('Sky'), [], failed), [], bungieDown)))
+            .toEqual([{ text: failed.error, isError: true }, { text: bungieDown.error, isError: true }]);
+    });
+
+    it('give the search error when the local search failed and Bungie has nothing', () => {
+        expect(messages(bungie(local(type('Sky'), [], failed), []))).toEqual([{ text: failed.error, isError: true }]);
+        expect(messages(local(type('Sk'), [], failed))).toEqual([{ text: failed.error, isError: true }]);
+    });
+
+    it('end with there being more players on Bungie, when it says so', () => {
+        const more = { hasMore: true };
+        expect(messages(bungie(local(type('Sky'), [sky1]), [sky3], more))).toEqual([{ text: MORE }]);
+        expect(messages(bungie(type('Sky'), [sky3], more))).toEqual([{ text: 'Searching…' }, { text: MORE }]);
+        expect(messages(bungie(local(type('Sky#9'), []), [], more))).toEqual([{ text: 'No players found' }, { text: MORE }]);
+    });
+});
+
+describe('the namesake hint', () => {
+    const hint = (state: SearchState) => viewSearch(state).namesakeHint;
+
+    it('shows until a listed player has the Base Name typed', () => {
+        expect(hint(local(type('Sk'), [sky1, skylark]))).toBe(true);
+        expect(hint(local(type('SKY'), [sky1, skylark]))).toBe(false);
+        expect(hint(local(type('sky#11'), [sky1]))).toBe(false);
+    });
+
+    it('is not shown with nobody listed', () => {
+        expect(hint(local(type('Sky'), []))).toBe(false);
+    });
+});

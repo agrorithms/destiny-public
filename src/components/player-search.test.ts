@@ -132,13 +132,32 @@ describe('the list', () => {
             expect(listed(type('skyLARKS', settled))).toEqual([]);
         });
 
-        it('keeps a row whose Platform Name matches, and one matched in the middle', () => {
+        // As the server's search matches (#309), so no row stays only to go when it answers.
+        it('keeps a row whose Base Name or Platform Name starts with the text, not one with it in the middle', () => {
             const steam = player('6', 'Other#6666', 'Skyward');
             const state = local(type('Sky'), [sky1, steam]);
             expect(listed(type('Skyw', state))).toEqual(['Other#6666']);
-            expect(listed(type('kyl', settled))).toEqual(['Skylark#4444']);
             const renamed = local(type('Sky'), [player('6', 'Skyward#6666', 'other')]);
             expect(listed(type('SKYW', renamed))).toEqual(['Skyward#6666']);
+
+            expect(listed(type('kyl', settled))).toEqual([]);
+            expect(listed(type('kyw', state))).toEqual([]);
+        });
+
+        it('forgets Platform Names once a code is typed, since only a Bungie Name has one', () => {
+            const steam = player('6', 'Other#1666', 'Sky');
+            const state = local(type('Sky'), [sky1, steam]);
+            expect(listed(type('Sky#', state))).toEqual(['Sky#1111', 'Other#1666']);
+            expect(listed(type('Sky#1', state))).toEqual(['Sky#1111']);
+        });
+
+        it('compares names the way the server does', () => {
+            const state = local(type('ΟΔ'), [player('6', 'ΟΔΟΣΑ#6666'), player('7', 'C # dev#7777', ' ΟΔΥΣ')]);
+            expect(listed(type('οδος', state))).toEqual(['ΟΔΟΣΑ#6666']);
+            expect(listed(type('οδυς', state))).toHaveLength(1);
+            const dev = local(type('C#'), [{ ...player('7', 'x'), displayName: 'C # dev#7777', baseName: 'C # dev' }]);
+            expect(listed(type('c#de', dev))).toEqual(['C # dev#7777']);
+            expect(listed(type('c#x', dev))).toEqual([]);
         });
 
         it('narrows by a typed code too', () => {
@@ -309,6 +328,25 @@ describe('Enter', () => {
         const state = local(type('Sky#12345'), [sky1]);
         expect(opened(state)).toBeNull();
         expect(remembers(state)).toBe(false);
+    });
+
+    it('after a full code opens an exact match or the highlighted player, never the only one listed', () => {
+        // The start of a name with a full code finds a player whose name goes on.
+        const state = bungie(local(type('Sky#4444'), [skylark]), []);
+        expect(listed(state)).toEqual(['Skylark#4444']);
+        expect(opened(state)).toBeNull();
+        expect(remembers(state)).toBe(false);
+        expect(opened(moved(state, 1))).toBe('Skylark#4444');
+        expect(opened(bungie(local(type('Skylark#4444'), [skylark]), []))).toBe('Skylark#4444');
+    });
+
+    it('still opens the only one listed after part of a code', () => {
+        expect(opened(bungie(local(type('Sky#444'), [skylark]), []))).toBe('Skylark#4444');
+    });
+
+    it('takes a Bungie Name for an exact match however the server would write its letters', () => {
+        const odos = player('6', 'ΟΔΟΣ#6666');
+        expect(opened(local(type('οδοσ#6666'), [odos]))).toBe('ΟΔΟΣ#6666');
     });
 
     it('opens nobody when several players are listed, and is not remembered', () => {
@@ -488,6 +526,8 @@ describe('the namesake hint', () => {
         expect(hint(local(type('Sk'), [sky1, skylark]))).toBe(true);
         expect(hint(local(type('SKY'), [sky1, skylark]))).toBe(false);
         expect(hint(local(type('sky#11'), [sky1]))).toBe(false);
+        // A # that starts no code is part of the name.
+        expect(hint(local(type('C#dev'), [{ ...sky1, displayName: 'C # Dev#1111', baseName: 'C # Dev' }]))).toBe(false);
     });
 
     it('is not shown with nobody listed', () => {

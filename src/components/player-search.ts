@@ -1,4 +1,4 @@
-import { MIN_BUNGIE_BASE_NAME, MIN_SEARCH_TEXT, parseQuery, type SearchRow } from '../lib/bungie/search-mapping';
+import { MIN_BUNGIE_BASE_NAME, MIN_SEARCH_TEXT, parseNameSearch, parseQuery, toSearchKey, type SearchRow } from '../lib/bungie/search-mapping';
 
 /**
  * What the player search shows and does (#308), with no React in it: the list, the messages and
@@ -70,19 +70,21 @@ export const EMPTY_SEARCH: SearchState = {
 
 export function viewSearch(state: SearchState): SearchView {
     const rows = listRows(state);
-    const baseName = parseQuery(state.text).baseName.toLowerCase();
+    const { name } = parseNameSearch(state.text);
     return {
         open: state.closed === null && canSearch(state.text),
         rows,
         highlightedId: state.highlightedId,
         messages: messagesFor(state, rows.length > 0),
-        namesakeHint: rows.length > 0 && !rows.some((row) => row.baseName.toLowerCase() === baseName),
+        namesakeHint: rows.length > 0 && !rows.some((row) => toSearchKey(row.baseName) === name),
     };
 }
 
 /**
  * Enter and the Search button: opens the highlighted player, else an exact Bungie Name match,
- * else the only result once both searches have finished. Before that it is remembered.
+ * else the only result once both searches have finished. Before that it is remembered. After a
+ * full code the only result has to be exact too: `Name#1234` names one player, and the search also
+ * finds a longer name with that code.
  */
 export function submitted(state: SearchState): Submission {
     const { rows, highlightedId } = viewSearch(state);
@@ -94,7 +96,7 @@ export function submitted(state: SearchState): Submission {
         return { state: { ...state, enterRemembered: true }, open: null };
     }
     // With more pages at Bungie, the one row listed is not the only answer.
-    const only = rows.length === 1 && !state.bungie?.hasMore ? rows[0] : null;
+    const only = rows.length === 1 && !state.bungie?.hasMore && !isFullCodeTyped(state.text) ? rows[0] : null;
     return { state: { ...state, enterRemembered: false }, open: only };
 }
 
@@ -224,23 +226,27 @@ function withListedHighlight(state: SearchState): SearchState {
 /** The whole `Name#Code`, ignoring case. A player with no code has no Bungie Name to match. */
 function isExactMatch(row: SearchRow, text: string): boolean {
     return row.displayName !== row.baseName
-        && parseQuery(row.displayName).text.toLowerCase() === text.toLowerCase();
+        && toSearchKey(row.displayName) === toSearchKey(text);
 }
 
-/** Contains, as the local search matches today, so no row goes only to come back with its answer. */
+/** As the local search matches (`searchPlayersByName`), so no row stays only to go with its answer. */
 function matchesText(row: SearchRow, text: string): boolean {
-    const name = parseQuery(text).baseName.toLowerCase();
-    return (row.baseName.toLowerCase().includes(name) || row.secondaryDisplayName.toLowerCase().includes(name))
-        && matchesTypedCode(row, text);
+    const { name, code } = parseNameSearch(text);
+    const names = code ? [row.baseName] : [row.baseName, row.secondaryDisplayName];
+    return names.some((candidate) => toSearchKey(candidate).startsWith(name)) && matchesTypedCode(row, text);
 }
 
 /** True unless digits follow the `#` and the player's code doesn't start with them. */
 function matchesTypedCode(row: SearchRow, text: string): boolean {
-    const typedCode = /#(\d+)$/.exec(text)?.[1];
-    return typedCode === undefined || /#(\d{4})$/.exec(row.displayName)?.[1].startsWith(typedCode) === true;
+    const { code } = parseNameSearch(text);
+    return code === null || /#(\d{4})$/.exec(row.displayName)?.[1].startsWith(code) === true;
+}
+
+function isFullCodeTyped(text: string): boolean {
+    return parseNameSearch(text).code?.length === 4;
 }
 
 /** Every code has exactly four digits, zeros in front included, so nobody can match a longer one. */
 function isTypedCodeTooLong(text: string): boolean {
-    return /#\d{5,}$/.test(text);
+    return (parseNameSearch(text).code?.length ?? 0) > 4;
 }

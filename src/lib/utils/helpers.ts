@@ -78,3 +78,11 @@ export function formatRunDuration(
     }
     return `${minutes}:${String(remainder).padStart(2, '0')}`;
 }
+
+/**
+ * How long ago `unixSeconds` was: `just now` under a minute, then `4m ago`, `2h 5m ago`, `3d 4h ago`.
+ * A time in the future also reads `just now`: a stored end time can be a little ahead of the clock.
+ */
+export function formatRelativeTime(unixSeconds: number, nowMs: number = Date.now()): string {
+    return `${unixSeconds} ${nowMs}`;
+}

@@ -18,3 +18,23 @@ Follow-up candidates:
 Waiting on: nothing
 
 ## Files
+
+Commit 1: the shared age text
+- [ ] `src/lib/utils/helpers.ts`, `helpers.test.ts`
+- [ ] `src/app/player/[membershipType]/[membershipId]/PlayerProfileClient.tsx`
+
+Commits 2 to 5: the query and the route, one red commit each (which runs and what a row says; order; names and totals; caching)
+- [ ] `tests/helpers/seed.ts` (found time)
+- [ ] `tests/routes/recent-finishes.test.ts`
+- [ ] `src/lib/db/queries.ts`
+- [ ] `src/app/api/recent-finishes/route.ts`
+
+Commit 6: the panel
+- [ ] `e2e/support/seed-world.ts`, `e2e/just-finished.spec.ts`
+- [ ] `src/components/JustFinished.tsx`, `src/app/page.tsx`
+- [ ] `src/lib/bungie/difficulty.ts`, `src/app/leaderboard/page.tsx` (shared Difficulty labels)
+- [ ] `src/lib/utils/helpers.ts`, `src/components/LeaderboardTable.tsx` (shared raid.report run link)
+- [ ] `e2e/visual.spec.ts`
+
+Commit 7: docs
+- [ ] `CONTEXT.md`, `docs/e2e-coverage.md`, `docs/cloudflare.md`

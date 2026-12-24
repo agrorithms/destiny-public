@@ -289,6 +289,30 @@ export function initializeSchema(db: Database.Database): void {
     DROP INDEX IF EXISTS idx_players_last_attempt;
   `);
 
+    // The names the local player search reads, lowercased by every writer (search-names.ts, #309).
+    // NULL until a player's names are next written or scripts/backfill-search-names.ts has run: no
+    // fill here, because it takes most of a minute and would hold up whichever process opened first.
+    try {
+        db.prepare(`ALTER TABLE players ADD COLUMN search_name TEXT`).run();
+    } catch {
+        // Column already exists.
+    }
+    try {
+        db.prepare(`ALTER TABLE players ADD COLUMN search_platform_name TEXT`).run();
+    } catch {
+        // Column already exists.
+    }
+
+    // The search picks its rows from these alone, which is why the first ends with the code: a
+    // letter and one digit of a code (`s#9`) matches thousands of players, and reading each one's
+    // row for the code took 300 ms on 1.5M players, against 9 ms.
+    db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_players_search_name
+      ON players(search_name, last_seen_at, bungie_global_display_name_code);
+    CREATE INDEX IF NOT EXISTS idx_players_search_platform_name
+      ON players(search_platform_name, last_seen_at);
+  `);
+
     // Index for active-session candidate selection: the recency-window scan orders by
     // last_seen_at DESC and gates on next_session_eligible_at (offline backoff). Trailing
     // next_session_eligible_at lets the planner walk last_seen_at order and stop at LIMIT.

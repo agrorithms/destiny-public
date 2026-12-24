@@ -1,0 +1,200 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bulkUpsertPlayers, searchPlayersByName, upsertPlayer } from '@/lib/db/queries';
+import type { PlayerInfo } from '@/lib/bungie/types';
+import { bungieEnvelope, bungieError } from '../helpers/bungie-profile-builder';
+import { resetTestDb, testDb } from '../helpers/db';
+import { buildEntry, buildPGCR, buildRaidActivity, hoursAgo, NON_RAID_HASH } from '../helpers/pgcr-builder';
+import { runScript } from '../scripts/run-script';
+
+/**
+ * Every writer of a player's names has to leave the player searchable by them (#309): a writer that
+ * forgot would store players nobody can find, with nothing failing. So each one is run for real, on
+ * an answer from Bungie where it asks Bungie, and what is checked is what the search returns.
+ */
+const PLAYER = '4611686018490900001';
+const SEED = '4611686018490900002';
+
+/** The names Bungie sends. One left out is missing from the answer. */
+interface Names { base?: string; code?: number; platform?: string }
+
+const found = (name: string) => searchPlayersByName(name).map((row) => row.membershipId);
+
+let nextInstance = 17_000_000_000;
+
+/** A raid with the player in it, as Bungie reports it. */
+function raidWith({ base, code, platform }: Names, instanceId: string) {
+    const entry = buildEntry({ membershipId: PLAYER, bungieGlobalDisplayName: base ?? null, bungieGlobalDisplayNameCode: code ?? null, displayName: platform });
+    if (platform === undefined) delete (entry.player.destinyUserInfo as { displayName?: string }).displayName;
+    return buildPGCR({ instanceId, entries: [entry] });
+}
+
+/** `profile` answers GetProfile; any other PGCR than the ones given is a non-raid up to `lastId`. */
+function stubBungie({ raids = {}, lastId = 0, userInfo = {}, characterIds = [], activities = [] }: {
+    raids?: Record<string, unknown>;
+    lastId?: number;
+    userInfo?: object;
+    characterIds?: string[];
+    activities?: unknown[];
+}): void {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const instanceId = /\/PostGameCarnageReport\/(\d+)\//.exec(url)?.[1];
+        if (instanceId) {
+            if (raids[instanceId]) return Response.json(bungieEnvelope(raids[instanceId]));
+            return Number(instanceId) <= lastId
+                ? Response.json(bungieEnvelope(buildPGCR({ instanceId, activityHash: NON_RAID_HASH })))
+                : bungieError(1653, 'DestinyPGCRNotFound');
+        }
+        if (url.includes('/Stats/Activities/')) return Response.json(bungieEnvelope({ activities }));
+        if (url.includes('/Manifest/')) return Response.json(bungieEnvelope({}));
+        if (/\/Profile\/\d+\//.test(url)) return Response.json(bungieEnvelope({ profile: { data: { userInfo, characterIds } } }));
+        throw new Error(`Unexpected Bungie request in test: ${url}`);
+    });
+}
+
+function setScannerPosition(position: number): void {
+    testDb().prepare(`
+        INSERT INTO crawler_state (key, value) VALUES ('scanner_position', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `).run(String(position));
+}
+
+const WAIT = { timeout: 5000 };
+
+const asPlayer = ({ base, code, platform }: Names) => ({
+    membershipId: PLAYER, membershipType: 3, displayName: platform,
+    bungieGlobalDisplayName: base, bungieGlobalDisplayNameCode: code,
+}) as PlayerInfo;
+
+async function scan(names: Names): Promise<void> {
+    const position = nextInstance += 10_000;
+    setScannerPosition(position);
+    stubBungie({ raids: { [position + 1]: raidWith(names, String(position + 1)) }, lastId: position + 1 });
+    vi.resetModules();
+    const scanner = await import('@/lib/scanner');
+    await scanner.startScanner({
+        apiKeys: ['test-scanner-key'], requestsPerSecond: 10_000, batchSize: 2, workers: 1, pauseOnCatchupMs: 5, maxConsecutiveMisses: 2,
+    });
+    // The position moves on once the batch is stored, players included.
+    await vi.waitFor(() => expect(testDb().prepare("SELECT value FROM crawler_state WHERE key = 'scanner_position'").pluck().get())
+        .toBe(String(position + 1)), WAIT);
+    scanner.stopScanner();
+    await vi.waitFor(() => expect(scanner.isScannerRunning()).toBe(false), WAIT);
+}
+
+async function discoverInBulk(names: Names): Promise<void> {
+    const instanceId = String(nextInstance += 10_000);
+    stubBungie({
+        raids: { [instanceId]: raidWith(names, instanceId) },
+        characterIds: ['1'],
+        activities: [buildRaidActivity(instanceId, hoursAgo(2))],
+    });
+    const { runConcurrentDiscovery } = await import('@/lib/discovery/snowball-concurrent');
+    await runConcurrentDiscovery([{ membershipId: SEED, membershipType: 3 }], { maxDepth: 1, maxPlayers: 10, hoursBack: 48, concurrency: 1 });
+}
+
+/** Its first half is bulk discovery, which finds nobody here; its own upsert is the backward scan's. */
+async function runDiscoverScript(names: Names): Promise<void> {
+    const position = nextInstance += 10_000;
+    setScannerPosition(position);
+    // It steps ahead by 1000, takes that for the present, and scans back from there.
+    const present = position + 1000;
+    stubBungie({ raids: { [present - 1]: raidWith(names, String(present - 1)) }, lastId: present });
+    for (const [name, value] of Object.entries({
+        SEED_PLAYERS: `${SEED}:3`, BUNGIE_DISCOVERY_API_KEY: 'test-discovery-key', DISCOVERY_REQUESTS_PER_SECOND: '10000',
+        DISCOVERY_MAX_DEPTH: '1', DISCOVERY_MAX_PLAYERS: '10', DISCOVERY_CONCURRENCY: '1', DISCOVERY_HOURS_BACK: '48',
+        DISCOVERY_BACKWARD_SCAN: 'true', DISCOVERY_BACKWARD_SCAN_MAX: '3', DISCOVERY_BACKWARD_SCAN_MAX_MISSES: '3',
+    })) vi.stubEnv(name, value);
+    const log = vi.spyOn(console, 'log');
+    await runScript(() => import('../../scripts/discover'));
+    // The last thing it does.
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith('📂 SQLite database closed'), WAIT);
+    log.mockRestore();
+}
+
+beforeEach(() => {
+    resetTestDb();
+});
+
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+});
+
+describe.each([
+    ["the crawler's upsert", async (names: Names) => upsertPlayer(asPlayer(names))],
+    ["the crawler's bulk upsert", async (names: Names) => bulkUpsertPlayers([asPlayer(names)])],
+    ["the scanner's upsert", scan],
+    ['bulk discovery', discoverInBulk],
+    ['the discover script', runDiscoverScript],
+])('%s', (_, write) => {
+    it('leaves a new player searchable by both names', async () => {
+        await write({ base: 'Skylark', code: 1234, platform: 'steamy' });
+        expect(found('skylark')).toEqual([PLAYER]);
+        expect(found('steamy')).toEqual([PLAYER]);
+    });
+
+    it('leaves a renamed player searchable by the new names and not the old ones', async () => {
+        await write({ base: 'Skylark', code: 1234, platform: 'steamy' });
+        await write({ base: 'Nightjar', code: 1234, platform: 'boxy' });
+        expect(found('nightjar')).toEqual([PLAYER]);
+        expect(found('boxy')).toEqual([PLAYER]);
+        expect(found('skylark')).toEqual([]);
+        expect(found('steamy')).toEqual([]);
+    });
+
+    it('leaves a player searchable by the Base Name they have, when an update comes without one', async () => {
+        await write({ base: 'Skylark', code: 1234, platform: 'steamy' });
+        await write({ platform: 'boxy' });
+        expect(found('skylark')).toEqual([PLAYER]);
+        expect(found('boxy')).toEqual([PLAYER]);
+        expect(found('steamy')).toEqual([]);
+    });
+});
+
+// The crawler's upsert is not among these: it stores the Platform Name it is given, missing or not.
+describe.each([
+    ["the scanner's upsert", scan],
+    ['bulk discovery', discoverInBulk],
+    ['the discover script', runDiscoverScript],
+])('%s', (_, write) => {
+    it('leaves a player searchable by both names they have, when an update comes with neither', async () => {
+        await write({ base: 'Skylark', code: 1234, platform: 'steamy' });
+        await write({});
+        expect(found('skylark')).toEqual([PLAYER]);
+        expect(found('steamy')).toEqual([PLAYER]);
+    });
+});
+
+/** It only updates players who have no code yet, so it has no new player to store. */
+describe('the player-name backfill script', () => {
+    async function runBackfill(userInfo: object): Promise<void> {
+        stubBungie({ userInfo });
+        const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+        await runScript(() => import('../../scripts/cleanup/backfill-player-names'));
+        await vi.waitFor(() => expect(exit).toHaveBeenCalled(), WAIT);
+        expect(exit.mock.calls).toEqual([[0]]);
+    }
+
+    it('leaves a player it gives a Base Name searchable by it straight away', async () => {
+        upsertPlayer(asPlayer({ platform: 'steamy' }));
+        await runBackfill({ displayName: 'steamy', bungieGlobalDisplayName: 'Skylark', bungieGlobalDisplayNameCode: 1234 });
+        expect(found('skylark#1234')).toEqual([PLAYER]);
+        expect(found('steamy')).toEqual([PLAYER]);
+    });
+
+    it('leaves a renamed player searchable by the new name and not the old one', async () => {
+        upsertPlayer(asPlayer({ base: 'Skylark', platform: 'steamy' }));
+        await runBackfill({ displayName: 'steamy', bungieGlobalDisplayName: 'Nightjar', bungieGlobalDisplayNameCode: 1234 });
+        expect(found('nightjar')).toEqual([PLAYER]);
+        expect(found('skylark')).toEqual([]);
+        expect(found('steamy')).toEqual([PLAYER]);
+    });
+
+    it('leaves a player searchable by the name they have, when Bungie sends none', async () => {
+        upsertPlayer(asPlayer({ base: 'Skylark', platform: 'steamy' }));
+        await runBackfill({ displayName: 'steamy' });
+        expect(found('skylark')).toEqual([PLAYER]);
+        expect(found('steamy')).toEqual([PLAYER]);
+    });
+});

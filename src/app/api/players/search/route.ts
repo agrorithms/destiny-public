@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { searchPlayersByName } from '@/lib/db/queries';
 import type { PlayerSearchResult } from '@/lib/db/queries';
-import { MIN_SEARCH_TEXT, parseQuery, toSearchRow, type ParsedSearchQuery, type SearchRow } from '@/lib/bungie/search-mapping';
+import { MIN_SEARCH_TEXT, parseNameSearch, parseQuery, toSearchKey, toSearchRow, type SearchRow } from '@/lib/bungie/search-mapping';
 import { withNoStore } from '@/lib/http/cache';
 
 interface SearchResponseResult extends SearchRow {
@@ -9,16 +9,16 @@ interface SearchResponseResult extends SearchRow {
     isExactNameMatch: boolean;
 }
 
-function formatResults(parsed: ParsedSearchQuery, localResults: PlayerSearchResult[]): SearchResponseResult[] {
-    const lowerQuery = parsed.text.toLowerCase();
-    const nameOnly = parsed.baseName.toLowerCase();
+function formatResults(text: string, localResults: PlayerSearchResult[]): SearchResponseResult[] {
+    const fullName = toSearchKey(text);
+    const { name } = parseNameSearch(text);
 
     return localResults.map((player) => {
         const row = toSearchRow(player);
         return {
             ...row,
-            isExactFullMatch: row.displayName.toLowerCase() === lowerQuery,
-            isExactNameMatch: row.baseName.toLowerCase() === nameOnly,
+            isExactFullMatch: toSearchKey(row.displayName) === fullName,
+            isExactNameMatch: toSearchKey(row.baseName) === name,
         };
     });
 }
@@ -30,14 +30,14 @@ export async function GET(request: NextRequest) {
     const query = (request.nextUrl.searchParams.get('query') || '').trim();
     const limit = Math.min(Math.max(parseInt(request.nextUrl.searchParams.get('limit') || '8', 10), 1), 20);
 
-    const parsed = parseQuery(query);
-    if (parsed.text.length < MIN_SEARCH_TEXT) {
+    const { text } = parseQuery(query);
+    if (text.length < MIN_SEARCH_TEXT) {
         return withNoStore(NextResponse.json({ query, results: [] }));
     }
 
     try {
-        const localResults = searchPlayersByName(parsed.text, limit);
-        const results = formatResults(parsed, localResults);
+        const localResults = searchPlayersByName(text, limit);
+        const results = formatResults(text, localResults);
 
         return withNoStore(NextResponse.json({ query, results }));
     } catch (error) {

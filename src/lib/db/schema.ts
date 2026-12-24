@@ -291,7 +291,7 @@ export function initializeSchema(db: Database.Database): void {
 
     // The names the local player search reads, lowercased by every writer (search-names.ts, #309).
     // NULL until a player's names are next written or scripts/backfill-search-names.ts has run: no
-    // fill here, because it takes most of a minute and would hold up whichever process opened first.
+    // fill here, because it takes half a minute or more and would hold up whichever process opened first.
     try {
         db.prepare(`ALTER TABLE players ADD COLUMN search_name TEXT`).run();
     } catch {

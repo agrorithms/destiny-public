@@ -6,13 +6,14 @@ import { seedPlayer } from '../helpers/seed';
 
 /**
  * `GET /api/players/search`: spaces around `#` are ignored (#308), and the answer keeps the shape
- * other callers rely on. Which players match, and in what order, is #309's.
+ * other callers rely on. Which players match, and in what order, is tests/db/player-search.test.ts's.
  */
 const PLAYER_ID = '4611686018489490001';
 
 async function search(query: string) {
     const response = await GET(new NextRequest(`http://localhost:3100/api/players/search?query=${encodeURIComponent(query)}`));
     expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
     return response.json();
 }
 
@@ -40,6 +41,12 @@ describe('GET /api/players/search', () => {
     it('says when a player matches only by name, or by neither name nor code', async () => {
         expect((await search('spacedout#00')).results).toMatchObject([{ isExactFullMatch: false, isExactNameMatch: true }]);
         expect((await search('Spaced')).results).toMatchObject([{ isExactFullMatch: false, isExactNameMatch: false }]);
+    });
+
+    it('compares names the way the search does', async () => {
+        seedPlayer('4611686018489490002', 'C#ΟΔΟΣ', 8);
+        expect((await search('c#οδοσ')).results).toMatchObject([{ isExactFullMatch: false, isExactNameMatch: true }]);
+        expect((await search('c#οδοσ#0008')).results).toMatchObject([{ isExactFullMatch: true, isExactNameMatch: true }]);
     });
 
     it('needs two characters', async () => {

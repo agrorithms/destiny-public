@@ -20,20 +20,10 @@ import 'dotenv/config';
 import type Database from 'better-sqlite3';
 import { openMaintenanceDb, DB_PATH } from '../src/lib/db';
 import { initializeSchema } from '../src/lib/db/schema';
+import { arg, parsePositiveInt } from './lib/args';
 
 const DEFAULT_BATCH = 50_000;
 const CHECKPOINT_EVERY_BATCHES = 20;
-
-function arg(name: string): string | undefined {
-    const idx = process.argv.indexOf(name);
-    return idx >= 0 ? process.argv[idx + 1] : undefined;
-}
-
-function parsePositiveInt(value: string | undefined, fallback: number): number {
-    if (!value) return fallback;
-    const n = parseInt(value, 10);
-    return Number.isFinite(n) && n > 0 ? n : fallback;
-}
 
 function log(message: string): void {
     console.log(`[backfill-last-seen] ${message}`);

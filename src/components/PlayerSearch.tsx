@@ -23,7 +23,8 @@ import {
     type Submission,
 } from './player-search';
 
-const LOCAL_DELAY_MS = 250;
+const LOCAL_DELAY_MS = 150;
+/** Longer, to protect the public key that every visitor shares. */
 const BUNGIE_DELAY_MS = 700;
 
 const LISTBOX_ID = 'player-search-results';

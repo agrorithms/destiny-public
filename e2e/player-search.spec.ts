@@ -2,7 +2,8 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/test-fixtures';
 import { upsertPlayer } from '../src/lib/db/queries';
 import { seedPlayer } from '../tests/helpers/seed';
-import { drivePlayerSearch, type PlayerSearchDriver } from './support/player-search';
+import { pauseClock } from './support/clock';
+import { drivePlayerSearch, recordSearchTimes, type PlayerSearchDriver } from './support/player-search';
 import { boxOf, expectNoElementOverflow, expectNoOverflow } from './support/viewport';
 
 /**
@@ -229,6 +230,26 @@ test.describe('the suggestions', () => {
         await search.box.fill(SHARED);
         await expect(search.row('Shared94#9414')).toBeVisible();
         await expect(search.status).toHaveText('');
+    });
+
+    test('the Tracker is asked 150 ms after the last keystroke, and Bungie after 700 ms', async ({ page }) => {
+        await page.clock.install();
+        const sentAt = await recordSearchTimes(page);
+        const search = await drivePlayerSearch(page);
+        await search.open(START);
+
+        await pauseClock(page);
+        await search.box.pressSequentially('Narrow9');
+        await page.clock.runFor(100);
+        await search.box.press('4');
+        const lastKeystroke = await page.evaluate(() => Date.now());
+        await page.clock.runFor(1000);
+
+        await expect.poll(sentAt).toHaveLength(2);
+        expect(await sentAt()).toEqual([
+            { to: 'tracker', at: lastKeystroke + 150 },
+            { to: 'bungie', at: lastKeystroke + 700 },
+        ]);
     });
 
     test('a code of five digits or more finds nobody, without asking Bungie', async ({ page }) => {

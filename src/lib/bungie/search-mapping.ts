@@ -15,6 +15,9 @@ export const VALID_MEMBERSHIP_TYPES = new Set([1, 2, 3, 5, 6]);
 export const MIN_SEARCH_TEXT = 2;
 export const MIN_BUNGIE_BASE_NAME = 3;
 
+/** Every code has exactly this many digits, zeros in front included, so nobody can match a longer one. */
+export const CODE_LENGTH = 4;
+
 export interface ParsedSearchQuery {
     /** The typed text with outer spaces, and spaces around the `#`, removed. */
     text: string;
@@ -37,6 +40,44 @@ export function parseQuery(query: string): ParsedSearchQuery {
     const exactCode = /^\d{4}$/.test(suffix) ? parseInt(suffix, 10) : null;
 
     return { text, baseName, partialCode, exactCode };
+}
+
+/**
+ * How a name is compared, wherever a search compares two: the form stored in `players.search_name`
+ * and `search_platform_name`, and the form of the typed text. In JavaScript, because SQLite's
+ * `LOWER` only knows plain English letters. Changing what it returns means running
+ * `npm run backfill-search-names` again, or the stored names no longer match.
+ */
+export function toSearchKey(name: string): string {
+    return parseQuery(name).text
+        .toLowerCase()
+        // Lowercasing a capital İ leaves its dot behind as a combining character.
+        .replace(/i\u0307/g, 'i')
+        // Lowercasing writes Σ as ς at the end of a word only, so a name cut short would differ.
+        .replace(/ς/g, 'σ');
+}
+
+export interface NameSearch {
+    /** A search key. */
+    name: string;
+    /** The digits typed after the last `#`, or null when there are none. */
+    code: string | null;
+}
+
+/**
+ * What the local search looks for. Text after a `#` that is no code belongs to the name: `C#dev`.
+ * Spaces around the `#` of a code don't count, even when the name has a `#` of its own.
+ */
+export function parseNameSearch(query: string): NameSearch {
+    const { text } = parseQuery(query);
+    const [, name, digits] = /(.*)#\s*(\d*)$/.exec(text) ?? [null, text, ''];
+    return { name: toSearchKey(name), code: digits || null };
+}
+
+/** Whether two texts name the same player: the same name, compared as the search does, and the same code. */
+export function isSameNameAndCode(a: string, b: string): boolean {
+    const [first, second] = [parseNameSearch(a), parseNameSearch(b)];
+    return first.name === second.name && first.code === second.code;
 }
 
 /** A player as the search box lists them, whichever search found them. */
@@ -173,11 +214,12 @@ export function mapExactSearchResponseToPlayers(
 export function filterByPartialCode(players: PlayerInfo[], parsed: ParsedSearchQuery): PlayerInfo[] {
     if (!parsed.partialCode) return players;
 
-    const lowerBaseName = parsed.baseName.toLowerCase();
+    const typedName = toSearchKey(parsed.baseName);
     return players.filter((player) => {
-        const playerName = (player.bungieGlobalDisplayName || player.displayName || '').toLowerCase();
+        const playerName = toSearchKey(player.bungieGlobalDisplayName || player.displayName);
         const playerCode = player.bungieGlobalDisplayNameCode;
-        if (playerName !== lowerBaseName || playerCode === undefined) return false;
+        // Stryker disable next-line ConditionalExpression: without the undefined check the code reads "undefined", which never starts with a digit
+        if (playerName !== typedName || playerCode === undefined) return false;
 
         return String(playerCode).padStart(4, '0').startsWith(parsed.partialCode as string);
     });

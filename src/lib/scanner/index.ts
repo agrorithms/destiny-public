@@ -6,14 +6,11 @@ import {
 } from '../bungie/maintenance';
 import { isRaidActivityHash, getRaidKeyFromHash } from '../bungie/manifest';
 import { getDb } from '../db';
+import { prepareDiscoveredPlayerUpsert } from '../db/search-names';
 import { findNextStoredInstanceId, insertFullPGCR, hasPGCR } from '../db/queries';
 import type { InsertFullPGCRPlayer } from '../db/queries';
 import { readActivityDurationSeconds, readEntryStartSeconds } from '../bungie/pgcr-stats';
 import { isoToUnix } from '../utils/helpers';
-
-type RunnableStatement = {
-    run: (...params: unknown[]) => unknown;
-};
 
 type ScannerPlayerEntry = InsertFullPGCRPlayer & {
     bungieGlobalDisplayNameCode?: number | null;
@@ -131,9 +128,8 @@ const state: ScannerState = {
 // Separate client pool and rate limiters for the scanner
 let scannerClientPool: ScannerClientPool | null = null;
 let scannerClientPoolSignature: string | null = null;
-let scannerStmtDbRef: ReturnType<typeof getDb> | null = null;
-let scannerUpsertPlayerStmt: RunnableStatement | null = null;
-let scannerInsertManyPlayersTx: ((entries: ScannerPlayerEntry[]) => void) | null = null;
+// Prepared once per connection; `db` is the one it belongs to.
+let playerUpsert: { db: ReturnType<typeof getDb>; upsertAll: (entries: ScannerPlayerEntry[]) => void } | null = null;
 
 // =====================
 // CLIENT SETUP
@@ -269,21 +265,14 @@ function getScannerPlayerUpsertTransaction(): (entries: ScannerPlayerEntry[]) =>
     const db = getDb();
 
     // Rebuild prepared statements if DB instance changes (for safety in long-lived runtimes).
-    if (!scannerInsertManyPlayersTx || !scannerUpsertPlayerStmt || scannerStmtDbRef !== db) {
-        scannerStmtDbRef = db;
-        scannerUpsertPlayerStmt = db.prepare(`
-      INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code, discovered_at, is_active)
-      VALUES (?, ?, ?, ?, ?, unixepoch(), 1)
-      ON CONFLICT(membership_id) DO UPDATE SET
-        display_name = COALESCE(excluded.display_name, players.display_name),
-        bungie_global_display_name = COALESCE(excluded.bungie_global_display_name, players.bungie_global_display_name),
-        bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, players.bungie_global_display_name_code)
-    `) as unknown as RunnableStatement;
+    // Stryker disable next-line ConditionalExpression: true only prepares the same statements again on every call
+    if (playerUpsert?.db !== db) {
+        const upsertPlayer = prepareDiscoveredPlayerUpsert(db);
 
-        scannerInsertManyPlayersTx = db.transaction((entries: ScannerPlayerEntry[]) => {
+        const upsertAll = db.transaction((entries: ScannerPlayerEntry[]) => {
             for (const entry of entries) {
                 if (!isValidMembershipType(entry.membershipType)) continue;
-                scannerUpsertPlayerStmt!.run(
+                upsertPlayer(
                     entry.membershipId,
                     entry.membershipType,
                     entry.displayName,
@@ -292,9 +281,10 @@ function getScannerPlayerUpsertTransaction(): (entries: ScannerPlayerEntry[]) =>
                 );
             }
         });
+        playerUpsert = { db, upsertAll };
     }
 
-    return scannerInsertManyPlayersTx;
+    return playerUpsert.upsertAll;
 }
 
 // =====================

@@ -1,24 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { searchPlayersByName } from '@/lib/db/queries';
 import type { PlayerSearchResult } from '@/lib/db/queries';
-import { MIN_SEARCH_TEXT, parseQuery, toSearchRow, type ParsedSearchQuery, type SearchRow } from '@/lib/bungie/search-mapping';
+import { MIN_SEARCH_TEXT, isSameNameAndCode, parseNameSearch, parseQuery, toSearchKey, toSearchRow, type SearchRow } from '@/lib/bungie/search-mapping';
 import { withNoStore } from '@/lib/http/cache';
+
+const DEFAULT_LIMIT = 8;
+const MAX_LIMIT = 20;
 
 interface SearchResponseResult extends SearchRow {
     isExactFullMatch: boolean;
     isExactNameMatch: boolean;
 }
 
-function formatResults(parsed: ParsedSearchQuery, localResults: PlayerSearchResult[]): SearchResponseResult[] {
-    const lowerQuery = parsed.text.toLowerCase();
-    const nameOnly = parsed.baseName.toLowerCase();
+function formatResults(text: string, localResults: PlayerSearchResult[]): SearchResponseResult[] {
+    const { name } = parseNameSearch(text);
 
     return localResults.map((player) => {
         const row = toSearchRow(player);
         return {
             ...row,
-            isExactFullMatch: row.displayName.toLowerCase() === lowerQuery,
-            isExactNameMatch: row.baseName.toLowerCase() === nameOnly,
+            isExactFullMatch: isSameNameAndCode(row.displayName, text),
+            isExactNameMatch: toSearchKey(row.baseName) === name,
         };
     });
 }
@@ -28,16 +30,18 @@ function formatResults(parsed: ParsedSearchQuery, localResults: PlayerSearchResu
 // server's Bungie API budget.
 export async function GET(request: NextRequest) {
     const query = (request.nextUrl.searchParams.get('query') || '').trim();
-    const limit = Math.min(Math.max(parseInt(request.nextUrl.searchParams.get('limit') || '8', 10), 1), 20);
+    // Stryker disable next-line StringLiteral: any other text without digits is no number either, so the default is used
+    const requestedLimit = parseInt(request.nextUrl.searchParams.get('limit') ?? '', 10);
+    const limit = Number.isNaN(requestedLimit) ? DEFAULT_LIMIT : Math.min(Math.max(requestedLimit, 1), MAX_LIMIT);
 
-    const parsed = parseQuery(query);
-    if (parsed.text.length < MIN_SEARCH_TEXT) {
+    const { text } = parseQuery(query);
+    if (text.length < MIN_SEARCH_TEXT) {
         return withNoStore(NextResponse.json({ query, results: [] }));
     }
 
     try {
-        const localResults = searchPlayersByName(parsed.text, limit);
-        const results = formatResults(parsed, localResults);
+        const localResults = searchPlayersByName(text, limit);
+        const results = formatResults(text, localResults);
 
         return withNoStore(NextResponse.json({ query, results }));
     } catch (error) {

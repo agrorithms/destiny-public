@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/test-fixtures';
+import { pauseClock } from './support/clock';
 import { COPY_EDGE_RAID, COPY_RAID, fireteamMemberName, seedFireteams, seedPlayerWithSession } from './support/seed-world';
 import { fireteamRow, fireteamRows, memberList } from './support/fireteam-rows';
 import { boxOf, expectInsideViewport, expectNoElementOverflow, expectNoHorizontalPageOverflow } from './support/viewport';
@@ -137,17 +138,6 @@ async function expectFullyShown(feedback: Locator, what: string): Promise<void> 
 /** What the page's clipboard holds right now. Needs clipboard-read. */
 function readClipboard(page: Page): Promise<string> {
     return page.evaluate(() => navigator.clipboard.readText());
-}
-
-/**
- * Takes over the page's clock from now on, paused. Nothing in the page runs on a timer until
- * the spec moves the clock on, so the success state's revert can be stepped to either side of
- * its two seconds instead of waited for. Call `page.clock.install()` before `goto`, then this
- * once loaded.
- */
-async function pauseClock(page: Page): Promise<void> {
-    const now = await page.evaluate(() => Date.now());
-    await page.clock.pauseAt(now + 100);
 }
 
 test.describe('active sessions copy join code', () => {

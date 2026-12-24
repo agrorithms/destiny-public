@@ -183,7 +183,9 @@ function getRateLimitRules(request: NextRequest): RateLimitRule[] {
     const { pathname, searchParams } = request.nextUrl;
 
     if (pathname === '/api/players/search') {
-        return [{ bucket: 'players-search', limit: 30, windowMs: 60_000 }];
+        // The search box waits only 150 ms after a keystroke, so typing at an ordinary pace can
+        // send a search for nearly every letter: 30 a minute ran out within a few names (#309).
+        return [{ bucket: 'players-search', limit: 90, windowMs: 60_000 }];
     }
 
     if (pathname.startsWith('/api/players/')) {

@@ -14,7 +14,9 @@ import {
 } from './completeness-curve';
 import { foldEntriesIntoPlayerRuns } from './entry-fold';
 import { getDb } from './index';
+import { prepareNameWrite } from './search-names';
 import type { PlayerInfo } from '../bungie/types';
+import { CODE_LENGTH, parseNameSearch } from '../bungie/search-mapping';
 import { getAllRaidDefinitions, getHashesWithDifficulty } from '../bungie/manifest';
 import type { Difficulty } from '../bungie/difficulty';
 
@@ -80,7 +82,7 @@ function getPlayerUpserts(): NonNullable<typeof playerUpserts> {
     const db = getDb();
 
     if (playerUpserts?.db !== db) {
-        const upsertStmt = db.prepare(`
+        const writeNames = prepareNameWrite(db, `
     INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code)
     VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(membership_id) DO UPDATE SET
@@ -102,7 +104,7 @@ function getPlayerUpserts(): NonNullable<typeof playerUpserts> {
   `);
 
         const upsertOne = (player: PlayerInfo): void => {
-            upsertStmt.run(
+            writeNames(
                 player.membershipId,
                 player.membershipType,
                 player.displayName,
@@ -698,102 +700,52 @@ export interface PlayerSearchResult {
     bungieGlobalDisplayNameCode: number | null;
 }
 
+/**
+ * Tracked Players whose Base Name or Platform Name is, or starts with, the text typed: exact names
+ * first, then Bungie Names before Platform Names, then whoever was in a raid most recently. Up to
+ * four digits after a `#` keep only the players whose code starts with them, and then only Base
+ * Names count, because a Platform Name has no code.
+ *
+ * One statement per group, in that order, until there are `limit` players. Each one chooses its
+ * rows from an index alone, and reads only those (tests/db/player-search-index.test.ts).
+ */
 export function searchPlayersByName(query: string, limit: number = 10): PlayerSearchResult[] {
+    const { name, code } = parseNameSearch(query);
+    if (!name || (code && code.length > CODE_LENGTH)) return [];
+
     const db = getDb();
-    const normalized = query.trim().toLowerCase();
-    const nameOnly = normalized.includes('#') ? normalized.split('#')[0] : normalized;
+    const byCode = code ? 'AND bungie_global_display_name_code BETWEEN ? AND ?' : '';
+    // `99` is any code from 9900 to 9999.
+    const codeRange = code ? [Number(code.padEnd(CODE_LENGTH, '0')), Number(code.padEnd(CODE_LENGTH, '9'))] : [];
+    const columns = code ? ['search_name'] : ['search_name', 'search_platform_name'];
+    // The last character there is, so the range is every name that goes on after `name`.
+    const longerNames = [name, `${name}\u{10FFFF}`];
+    const groups = [
+        ...columns.map((column) => ({ match: `${column} = ?`, names: [name] })),
+        ...columns.map((column) => ({ match: `${column} > ? AND ${column} < ?`, names: longerNames })),
+    ];
 
-    if (!nameOnly) return [];
-
-    const columns = `
-        membership_id as membershipId,
-        membership_type as membershipType,
-        display_name as displayName,
-        bungie_global_display_name as bungieGlobalDisplayName,
-        bungie_global_display_name_code as bungieGlobalDisplayNameCode
-    `;
-
-    const seen = new Set<string>();
-    const results: PlayerSearchResult[] = [];
-
-    function addRows(rows: PlayerSearchResult[]) {
+    const found = new Map<string, PlayerSearchResult>();
+    for (const { match, names } of groups) {
+        if (found.size >= limit) break;
+        // A player can be in two groups, so a group is asked for `limit` rows, not for what is missing.
+        const rows = db.prepare(`
+      SELECT ${PLAYER_IDENTITY_COLUMNS}
+      FROM players
+      WHERE rowid IN (
+        SELECT rowid FROM players
+        WHERE ${match} ${byCode}
+        ORDER BY last_seen_at DESC
+        LIMIT ?
+      )
+      ORDER BY last_seen_at DESC
+    `).all(...names, ...codeRange, limit) as PlayerSearchResult[];
         for (const row of rows) {
-            if (!seen.has(row.membershipId)) {
-                seen.add(row.membershipId);
-                results.push(row);
-            }
+            // One found already keeps its earlier place.
+            found.set(row.membershipId, row);
         }
     }
-
-    // --- Tier 0/2/3: exact matches, no LIMIT needed ---
-    const exactParams: string[] = [nameOnly, nameOnly];
-    let exactQuery = `
-        SELECT ${columns}
-        FROM players
-        WHERE LOWER(COALESCE(bungie_global_display_name, display_name, '')) = ?
-           OR LOWER(display_name) = ?
-    `;
-    if (normalized.includes('#')) {
-        exactQuery += ` OR (bungie_global_display_name_code IS NOT NULL
-            AND LOWER(bungie_global_display_name || '#' || printf('%04d', bungie_global_display_name_code)) = ?)`;
-        exactParams.push(normalized);
-    }
-    addRows(db.prepare(exactQuery).all(...exactParams) as PlayerSearchResult[]);
-
-    // --- Tier 1/4: starts-with, small LIMIT ---
-    const startsWithParams: (string | number)[] = [`${nameOnly}%`, `${nameOnly}%`, 20];
-    let startsWithQuery = `
-        SELECT ${columns}
-        FROM players
-        WHERE LOWER(COALESCE(bungie_global_display_name, display_name, '')) LIKE ?
-           OR LOWER(display_name) LIKE ?
-    `;
-    if (normalized.includes('#')) {
-        startsWithQuery += ` AND (bungie_global_display_name_code IS NOT NULL
-            AND LOWER(bungie_global_display_name || '#' || printf('%04d', bungie_global_display_name_code)) LIKE ?)`;
-        startsWithParams.splice(2, 0, `${normalized}%`);
-        startsWithParams[startsWithParams.length - 1] = 20; // keep LIMIT last
-    }
-    startsWithQuery += ` LIMIT ?`;
-    addRows(db.prepare(startsWithQuery).all(...startsWithParams) as PlayerSearchResult[]);
-
-    // --- Tier 5: contains, existing broad search to fill remaining slots ---
-    if (results.length < limit) {
-        const containsRows = db.prepare(`
-            SELECT ${columns}
-            FROM players
-            WHERE LOWER(COALESCE(bungie_global_display_name, display_name, '')) LIKE ?
-               OR (bungie_global_display_name_code IS NOT NULL
-                   AND LOWER(bungie_global_display_name || '#' || printf('%04d', bungie_global_display_name_code)) LIKE ?)
-            ORDER BY discovered_at DESC
-            LIMIT 100
-        `).all(`%${nameOnly}%`, `%${normalized}%`) as PlayerSearchResult[];
-        addRows(containsRows);
-    }
-
-    // --- JS ranking (unchanged logic) ---
-    const withRank = results.map((row) => {
-        const bungieBaseName = (row.bungieGlobalDisplayName || '').toLowerCase();
-        const platformName = (row.displayName || '').toLowerCase();
-        const baseName = bungieBaseName || platformName;
-        const fullName = row.bungieGlobalDisplayName && row.bungieGlobalDisplayNameCode !== null
-            ? `${row.bungieGlobalDisplayName}#${String(row.bungieGlobalDisplayNameCode).padStart(4, '0')}`.toLowerCase()
-            : '';
-
-        let rank = 5;
-        if (fullName && fullName === normalized) rank = 0;
-        else if (normalized.includes('#') && fullName && fullName.startsWith(normalized)) rank = 1;
-        else if (bungieBaseName && bungieBaseName === nameOnly) rank = 2;
-        else if (platformName && platformName === nameOnly) rank = 3;
-        else if (baseName.startsWith(nameOnly)) rank = 4;
-        else if (baseName.includes(nameOnly)) rank = 5;
-
-        return { row, rank };
-    });
-
-    withRank.sort((a, b) => a.rank - b.rank);
-
-    return withRank.slice(0, limit).map((x) => x.row);
+    return [...found.values()].slice(0, limit);
 }
 
 export interface PlayerIdentity {

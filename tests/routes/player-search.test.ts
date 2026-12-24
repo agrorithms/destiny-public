@@ -37,6 +37,11 @@ describe('GET /api/players/search', () => {
         });
     });
 
+    it('says when a player matches only by name, or by neither name nor code', async () => {
+        expect((await search('spacedout#00')).results).toMatchObject([{ isExactFullMatch: false, isExactNameMatch: true }]);
+        expect((await search('Spaced')).results).toMatchObject([{ isExactFullMatch: false, isExactNameMatch: false }]);
+    });
+
     it('needs two characters', async () => {
         expect(await search('S')).toEqual({ query: 'S', results: [] });
         expect((await search('Sp')).results).toHaveLength(1);

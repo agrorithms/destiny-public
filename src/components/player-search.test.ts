@@ -188,8 +188,9 @@ describe('asking Bungie', () => {
         for (const code of ['', '0', '00', '001', '0012', '1234']) {
             expect(shouldAskBungie(type(`Sky#${code}`)), `Sky#${code}`).toBe(true);
         }
-        // Digits in the name are not a code.
+        // Neither is a code.
         expect(shouldAskBungie(type('Sky12345'))).toBe(true);
+        expect(shouldAskBungie(type('Sky#12345x'))).toBe(true);
     });
 });
 

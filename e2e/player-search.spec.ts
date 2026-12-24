@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './support/test-fixtures';
 import { upsertPlayer } from '../src/lib/db/queries';
 import { seedPlayer } from '../tests/helpers/seed';
-import { drivePlayerSearch } from './support/player-search';
+import { drivePlayerSearch, type PlayerSearchDriver } from './support/player-search';
 import { boxOf, expectNoElementOverflow, expectNoOverflow } from './support/viewport';
 
 /**
@@ -53,6 +53,11 @@ const profileOf = (membershipId: string) => new RegExp(`/player/3/${membershipId
 
 async function expectStillAtStart(page: Page): Promise<void> {
     expect(new URL(page.url()).pathname).toBe(START);
+}
+
+/** Long enough for React to have shown an answer that has just arrived. */
+async function nextPaint(page: Page): Promise<void> {
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 
 test.describe('for a screen reader', () => {
@@ -246,8 +251,8 @@ test.describe('Enter', () => {
     });
 
     for (const [how, press] of [
-        ['Enter', (search: Awaited<ReturnType<typeof drivePlayerSearch>>) => search.box.press('Enter')],
-        ['the Search button', (search: Awaited<ReturnType<typeof drivePlayerSearch>>) => search.button.click()],
+        ['Enter', (search: PlayerSearchDriver) => search.box.press('Enter')],
+        ['the Search button', (search: PlayerSearchDriver) => search.button.click()],
     ] as const) {
         test(`${how} before the results arrive opens the player named, once found`, async ({ page }) => {
             const search = await drivePlayerSearch(page);
@@ -341,7 +346,7 @@ test.describe('the list', () => {
         await search.box.press('Escape');
         await expect(search.list).toHaveCount(0);
         await search.bungie.release(SHARED);
-        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await nextPaint(page);
         await expect(search.list).toHaveCount(0);
 
         // Bungie's row is in the reopened list, so its answer had arrived while it was closed.
@@ -367,7 +372,7 @@ test.describe('the list', () => {
         await expect(search.list).toHaveCount(0);
 
         await search.bungie.release(TARGET.name);
-        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await nextPaint(page);
         await expect(search.box).toHaveValue('');
         await expect(search.list).toHaveCount(0);
         await expect(search.status).toHaveText('');

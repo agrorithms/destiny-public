@@ -130,6 +130,12 @@ export async function drivePlayerSearch(page: Page): Promise<PlayerSearchDriver>
             (answer) => (answer.players ?? []).map(membership));
     });
 
+    const release = async (gates: Gates, text: string, isAnswer: (url: URL) => boolean) => {
+        const answered = page.waitForResponse((response) => isAnswer(new URL(response.url())));
+        gates.open(text);
+        await (await answered).finished();
+    };
+
     const box = page.getByRole('combobox', { name: 'Search player' });
     const list = page.getByRole('listbox', { name: 'Players' });
 
@@ -155,25 +161,15 @@ export async function drivePlayerSearch(page: Page): Promise<PlayerSearchDriver>
             asked: local.asked,
             hold: (text) => local.hold(text),
             fail: (text) => { localFailures.add(text); },
-            release: async (text) => {
-                const answered = page.waitForResponse((response) => {
-                    const url = new URL(response.url());
-                    return url.pathname === '/api/players/search' && url.searchParams.get('query') === text;
-                });
-                local.open(text);
-                await (await answered).finished();
-            },
+            release: (text) => release(local, text, (url) =>
+                url.pathname === '/api/players/search' && url.searchParams.get('query') === text),
         },
         bungie: {
             asked: bungie.asked,
             answer: (text, answer) => { answers.set(text, answer); },
             hold: (text) => bungie.hold(text),
-            release: async (text) => {
-                const answered = page.waitForResponse((response) =>
-                    /GlobalName|SearchDestinyPlayerByBungieName/.test(response.url()));
-                bungie.open(text);
-                await (await answered).finished();
-            },
+            release: (text) => release(bungie, text, (url) =>
+                /GlobalName|SearchDestinyPlayerByBungieName/.test(url.pathname)),
         },
     };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseNameSearch, parseQuery, toSearchKey, toSearchRow } from './search-mapping';
+import { filterByPartialCode, parseNameSearch, parseQuery, toSearchKey, toSearchRow } from './search-mapping';
 
 /**
  * The search text both halves of the player search use (#308): the browser, for Bungie and for
@@ -66,6 +66,8 @@ describe('toSearchKey', () => {
     it('drops the spaces the search box drops, and no others', () => {
         expect(toSearchKey('  Two  Words ')).toBe('two  words');
         expect(toSearchKey('A # B')).toBe('a#b');
+        // Only around the first #. The stored names are written this way too.
+        expect(toSearchKey('A # B # 0012')).toBe('a#b # 0012');
     });
 });
 
@@ -93,5 +95,33 @@ describe('parseNameSearch', () => {
     it('takes only the digits after the last #, when the name has one of its own', () => {
         expect(parseNameSearch('A # B #12')).toEqual({ name: 'a#b', code: '12' });
         expect(parseNameSearch('A#5555#1234')).toEqual({ name: 'a#5555', code: '1234' });
+    });
+
+    it('ignores the spaces around that last # too, but only when a code follows it', () => {
+        expect(parseNameSearch('A # B # 0012')).toEqual({ name: 'a#b', code: '0012' });
+        expect(parseNameSearch('A # B # C')).toEqual({ name: toSearchKey('A # B # C'), code: null });
+    });
+});
+
+/** Bungie's name search takes no code, so its answer is filtered here when part of one is typed. */
+describe('filterByPartialCode', () => {
+    const named = (bungieGlobalDisplayName: string, bungieGlobalDisplayNameCode?: number) =>
+        ({ membershipId: '1', membershipType: 3, displayName: 'psn', bungieGlobalDisplayName, bungieGlobalDisplayNameCode });
+    const kept = (typed: string, ...players: ReturnType<typeof named>[]) =>
+        filterByPartialCode(players, parseQuery(typed)).map(toSearchRow).map((row) => row.displayName);
+
+    it('keeps the players with the whole name typed and a code that starts with the digits', () => {
+        const players = [named('Sky', 1234), named('Sky', 12), named('Skylark', 1234), named('Sky')];
+        expect(kept('sky#12', ...players)).toEqual(['Sky#1234']);
+        expect(kept('sky#0', ...players)).toEqual(['Sky#0012']);
+    });
+
+    it('keeps everybody when no part of a code is typed', () => {
+        expect(kept('sky', named('Sky', 1234), named('Skylark', 1234))).toHaveLength(2);
+    });
+
+    it('compares names the way the local search does', () => {
+        expect(kept('οδοσ#12', named('ΟΔΟΣ', 1234))).toEqual(['ΟΔΟΣ#1234']);
+        expect(kept('istanbul#12', named('İSTANBUL', 1234))).toEqual(['İSTANBUL#1234']);
     });
 });

@@ -78,7 +78,9 @@ describe('the list', () => {
 
     it('matches a Bungie Name whose Base Name has a # of its own', () => {
         const odd = { ...player('7', 'x'), displayName: 'A # B#1234', baseName: 'A # B', secondaryDisplayName: 'odd' };
-        expect(listed(local(type('A # B#1234'), [sky1, odd]))[0]).toBe('A # B#1234');
+        for (const text of ['A # B#1234', 'A # B # 1234', 'a#b# 1234']) {
+            expect(listed(local(type(text), [sky1, odd]))[0], text).toBe('A # B#1234');
+        }
     });
 
     it('ignores an answer for other text', () => {
@@ -102,7 +104,7 @@ describe('the list', () => {
             expect(listed(type('skyLARKS', settled))).toEqual([]);
         });
 
-        // As the server's search matches (#309), so no row stays only to go when it answers.
+        // The server's rule (#309): a row it would not find would show, then vanish when it answers.
         it('keeps a row whose Base Name or Platform Name starts with the text, not one with it in the middle', () => {
             const steam = player('6', 'Other#6666', 'Skyward');
             const state = local(type('Sky'), [sky1, steam]);
@@ -144,6 +146,10 @@ describe('the list', () => {
                 const low = player('5', 'Sky#0007');
                 expect(narrowed('Sky#00', [low, sky1])).toEqual(['Sky#0007']);
                 expect(narrowed('Sky#7', [low])).toEqual([]);
+            });
+
+            it('leaves out everybody once the name is deleted', () => {
+                expect(listed(type('#22', local(type('Sky#22'), [sky2])))).toEqual([]);
             });
 
             it('leaves out a player with no code', () => {

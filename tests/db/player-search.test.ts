@@ -165,6 +165,11 @@ describe('with a code typed', () => {
         expect(found('Skate#00099')).toEqual([]);
     });
 
+    it('ignores the spaces around the # of the code when the name has a # of its own', () => {
+        store({ id: 'odd', base: 'a # b', code: 12 });
+        for (const text of ['a # b # 0012', 'a#b #0012', 'A # B# 00']) expect(found(text), text).toEqual(['odd']);
+    });
+
     it('waits for a digit after the # before it filters', () => {
         expect(found('Skateb#')).toEqual(['longer']);
         expect(found('Skate#')).toHaveLength(6);

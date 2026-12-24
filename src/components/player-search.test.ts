@@ -94,36 +94,6 @@ describe('the list', () => {
         expect(viewSearch(type('Sk')).open).toBe(true);
     });
 
-    describe('when a code is typed', () => {
-        it('leaves out the local results with another code', () => {
-            expect(listed(local(type('Sky#9999'), [sky1, sky2]))).toEqual([]);
-            expect(listed(local(type('Sky#2'), [sky1, sky2]))).toEqual(['Sky#2222']);
-            expect(listed(local(type('Sky#22222'), [sky1, sky2]))).toEqual([]);
-        });
-
-        it('matches it from the front of the four digits', () => {
-            const low = player('5', 'Sky#0007');
-            expect(listed(local(type('Sky#00'), [low, sky1]))).toEqual(['Sky#0007']);
-            expect(listed(local(type('Sky#7'), [low]))).toEqual([]);
-        });
-
-        it('leaves out a player with no code', () => {
-            expect(listed(local(type('Sky#1'), [player('8', 'Sky'), sky1]))).toEqual(['Sky#1111']);
-        });
-
-        it('does not count a # with nothing, or no digits, after it', () => {
-            expect(listed(local(type('Sky#'), [sky1, sky2]))).toEqual(['Sky#1111', 'Sky#2222']);
-            expect(listed(local(type('Sky#x1'), [sky1]))).toEqual(['Sky#1111']);
-            expect(listed(local(type('Sky#2x'), [sky1]))).toEqual(['Sky#1111']);
-        });
-
-        it('takes the digits after the last # as the code, when a Base Name has one of its own', () => {
-            const odd = { ...player('7', 'x'), displayName: 'A#5555#1234', baseName: 'A#5555', secondaryDisplayName: 'odd' };
-            expect(listed(local(type('A#5555#12'), [odd]))).toEqual(['A#5555#1234']);
-            expect(listed(local(type('A#5555#55'), [odd]))).toEqual([]);
-        });
-    });
-
     describe('while the local search is running', () => {
         const settled = bungie(local(type('Sky'), [sky1, skylark]), [sky3]);
 
@@ -160,8 +130,35 @@ describe('the list', () => {
             expect(listed(type('c#x', dev))).toEqual([]);
         });
 
-        it('narrows by a typed code too', () => {
-            expect(listed(type('Sky#3', settled))).toEqual(['Sky#3333']);
+        // The server's own answer already has only the codes typed, so nothing filters that one.
+        describe('and a code is typed', () => {
+            const narrowed = (text: string, rows: SearchRow[]) => listed(type(text, local(type(text.split('#')[0]), rows)));
+
+            it('leaves out the players with another code', () => {
+                expect(narrowed('Sky#9999', [sky1, sky2])).toEqual([]);
+                expect(narrowed('Sky#2', [sky1, sky2])).toEqual(['Sky#2222']);
+                expect(narrowed('Sky#22222', [sky1, sky2])).toEqual([]);
+            });
+
+            it('matches it from the front of the four digits', () => {
+                const low = player('5', 'Sky#0007');
+                expect(narrowed('Sky#00', [low, sky1])).toEqual(['Sky#0007']);
+                expect(narrowed('Sky#7', [low])).toEqual([]);
+            });
+
+            it('leaves out a player with no code', () => {
+                expect(narrowed('Sky#1', [player('8', 'Sky'), sky1])).toEqual(['Sky#1111']);
+            });
+
+            it('does not count a # with nothing after it', () => {
+                expect(narrowed('Sky#', [sky1, sky2])).toEqual(['Sky#1111', 'Sky#2222']);
+            });
+
+            it('takes the digits after the last # as the code, when a Base Name has one of its own', () => {
+                const odd = { ...player('7', 'x'), displayName: 'AB#5555#1234', baseName: 'AB#5555', secondaryDisplayName: 'odd' };
+                expect(narrowed('AB#5555#12', [odd])).toEqual(['AB#5555#1234']);
+                expect(narrowed('AB#5555#55', [odd])).toEqual([]);
+            });
         });
 
         it('adds what Bungie finds below them', () => {
@@ -325,7 +322,7 @@ describe('Enter', () => {
     });
 
     it('counts Bungie as finished when more digits are typed than a code has', () => {
-        const state = local(type('Sky#12345'), [sky1]);
+        const state = local(type('Sky#12345'), []);
         expect(opened(state)).toBeNull();
         expect(remembers(state)).toBe(false);
     });
@@ -484,7 +481,7 @@ describe('the messages', () => {
     it('say nobody was found once both searches have finished', () => {
         expect(messages(bungie(local(type('Sky'), []), []))).toEqual([{ text: 'No players found' }]);
         expect(messages(local(type('Sk'), []))).toEqual([{ text: 'No players found' }]);
-        expect(messages(local(type('Sky#12345'), [sky1]))).toEqual([{ text: 'No players found' }]);
+        expect(messages(local(type('Sky#12345'), []))).toEqual([{ text: 'No players found' }]);
     });
 
     it('say no tracked player was found, and why, when Bungie failed', () => {

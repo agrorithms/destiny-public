@@ -203,9 +203,7 @@ function listRows(state: SearchState): SearchRow[] {
     const { text, previousRows, local, bungie } = state;
     if (!canSearch(text)) return [];
 
-    const tracked = local
-        ? local.rows.filter((row) => matchesTypedCode(row, text))
-        : previousRows.filter((row) => matchesText(row, text));
+    const tracked = local ? local.rows : previousRows.filter((row) => matchesText(row, text));
     const byId = new Map<string, SearchRow>();
     for (const row of [...tracked, ...(bungie?.rows ?? [])]) {
         if (!byId.has(row.membershipId)) byId.set(row.membershipId, row);
@@ -232,14 +230,9 @@ function isExactMatch(row: SearchRow, text: string): boolean {
 /** As the local search matches (`searchPlayersByName`), so no row stays only to go with its answer. */
 function matchesText(row: SearchRow, text: string): boolean {
     const { name, code } = parseNameSearch(text);
+    if (code && !/#(\d{4})$/.exec(row.displayName)?.[1].startsWith(code)) return false;
     const names = code ? [row.baseName] : [row.baseName, row.secondaryDisplayName];
-    return names.some((candidate) => toSearchKey(candidate).startsWith(name)) && matchesTypedCode(row, text);
-}
-
-/** True unless digits follow the `#` and the player's code doesn't start with them. */
-function matchesTypedCode(row: SearchRow, text: string): boolean {
-    const { code } = parseNameSearch(text);
-    return code === null || /#(\d{4})$/.exec(row.displayName)?.[1].startsWith(code) === true;
+    return names.some((candidate) => toSearchKey(candidate).startsWith(name));
 }
 
 function isFullCodeTyped(text: string): boolean {

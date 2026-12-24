@@ -56,6 +56,22 @@ export function prepareNameWrite(db: Database.Database, sql: string): (...params
     });
 }
 
+/**
+ * The upsert of whoever finds players in raids: the scanner, bulk discovery and the backward scan.
+ * A name or code that is missing leaves the stored one. Parameters: membership id, membership type,
+ * Platform Name, Base Name, code.
+ */
+export function prepareDiscoveredPlayerUpsert(db: Database.Database): (...params: unknown[]) => void {
+    return prepareNameWrite(db, `
+    INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code, discovered_at, is_active)
+    VALUES (?, ?, ?, ?, ?, unixepoch(), 1)
+    ON CONFLICT(membership_id) DO UPDATE SET
+      display_name = COALESCE(excluded.display_name, players.display_name),
+      bungie_global_display_name = COALESCE(excluded.bungie_global_display_name, players.bungie_global_display_name),
+      bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, players.bungie_global_display_name_code)
+  `);
+}
+
 export interface FillProgress {
     /** Players looked at so far. */
     checked: number;

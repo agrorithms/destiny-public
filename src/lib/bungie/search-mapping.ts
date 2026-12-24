@@ -15,6 +15,9 @@ export const VALID_MEMBERSHIP_TYPES = new Set([1, 2, 3, 5, 6]);
 export const MIN_SEARCH_TEXT = 2;
 export const MIN_BUNGIE_BASE_NAME = 3;
 
+/** Every code has exactly this many digits, zeros in front included, so nobody can match a longer one. */
+export const CODE_LENGTH = 4;
+
 export interface ParsedSearchQuery {
     /** The typed text with outer spaces, and spaces around the `#`, removed. */
     text: string;

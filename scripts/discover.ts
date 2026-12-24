@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { runConcurrentDiscovery } from '../src/lib/discovery/snowball-concurrent';
 import { getDbStats } from '../src/lib/db/queries';
 import { getDb, closeDb } from '../src/lib/db';
-import { prepareNameWrite } from '../src/lib/db/search-names';
+import { prepareDiscoveredPlayerUpsert } from '../src/lib/db/search-names';
 import { getAllRaidDefinitions } from '../src/lib/bungie/manifest';
 import { BungieClient, BungieAPIError } from '../src/lib/bungie/client';
 import { isRaidActivityHash, getRaidKeyFromHash } from '../src/lib/bungie/manifest';
@@ -231,14 +231,7 @@ async function runBackwardScan(client: BungieClient): Promise<{
     let playersDiscovered = 0;
     let consecutiveMisses = 0;
 
-    const upsertPlayer = prepareNameWrite(db, `
-    INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code, discovered_at, is_active)
-    VALUES (?, ?, ?, ?, ?, unixepoch(), 1)
-    ON CONFLICT(membership_id) DO UPDATE SET
-      display_name = COALESCE(excluded.display_name, players.display_name),
-      bungie_global_display_name = COALESCE(excluded.bungie_global_display_name, players.bungie_global_display_name),
-      bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, players.bungie_global_display_name_code)
-  `);
+    const upsertPlayer = prepareDiscoveredPlayerUpsert(db);
 
     while (scanned < BACKWARD_SCAN_MAX && consecutiveMisses < BACKWARD_SCAN_MAX_MISSES) {
         // Stop if we've reached the old scanner position

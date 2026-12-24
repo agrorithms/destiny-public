@@ -6,7 +6,7 @@ import {
 } from '../bungie/maintenance';
 import { isRaidActivityHash, getRaidKeyFromHash } from '../bungie/manifest';
 import { getDb } from '../db';
-import { prepareNameWrite } from '../db/search-names';
+import { prepareDiscoveredPlayerUpsert } from '../db/search-names';
 import { findNextStoredInstanceId, insertFullPGCR, hasPGCR } from '../db/queries';
 import type { InsertFullPGCRPlayer } from '../db/queries';
 import { readActivityDurationSeconds, readEntryStartSeconds } from '../bungie/pgcr-stats';
@@ -266,14 +266,7 @@ function getScannerPlayerUpsertTransaction(): (entries: ScannerPlayerEntry[]) =>
 
     // Rebuild prepared statements if DB instance changes (for safety in long-lived runtimes).
     if (playerUpsert?.db !== db) {
-        const upsertPlayer = prepareNameWrite(db, `
-      INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code, discovered_at, is_active)
-      VALUES (?, ?, ?, ?, ?, unixepoch(), 1)
-      ON CONFLICT(membership_id) DO UPDATE SET
-        display_name = COALESCE(excluded.display_name, players.display_name),
-        bungie_global_display_name = COALESCE(excluded.bungie_global_display_name, players.bungie_global_display_name),
-        bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, players.bungie_global_display_name_code)
-    `);
+        const upsertPlayer = prepareDiscoveredPlayerUpsert(db);
 
         const upsertAll = db.transaction((entries: ScannerPlayerEntry[]) => {
             for (const entry of entries) {

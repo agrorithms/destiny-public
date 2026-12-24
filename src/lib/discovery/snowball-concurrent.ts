@@ -1,7 +1,7 @@
 import { getRaidKeyFromHash } from '../bungie/manifest';
 import { getPlayerCount } from '../db/queries';
 import { getDb } from '../db';
-import { prepareNameWrite } from '../db/search-names';
+import { prepareDiscoveredPlayerUpsert } from '../db/search-names';
 import { getCharacterIds, getRecentRaidActivities } from '../crawler/players';
 import { fetchAndStorePGCR } from '../crawler/pgcr';
 import { processWithConcurrency } from '../utils/concurrent';
@@ -162,14 +162,7 @@ function bulkUpsertDiscoveredPlayers(
 ): void {
     if (players.length === 0) return;
     const db = getDb();
-    const upsertPlayer = prepareNameWrite(db, `
-    INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code, discovered_at, is_active)
-    VALUES (?, ?, ?, ?, ?, unixepoch(), 1)
-    ON CONFLICT(membership_id) DO UPDATE SET
-      display_name = COALESCE(excluded.display_name, players.display_name),
-      bungie_global_display_name = COALESCE(excluded.bungie_global_display_name, players.bungie_global_display_name),
-      bungie_global_display_name_code = COALESCE(excluded.bungie_global_display_name_code, players.bungie_global_display_name_code)
-  `);
+    const upsertPlayer = prepareDiscoveredPlayerUpsert(db);
     db.transaction(() => {
         for (const p of players) {
             if (!isValidMembershipType(p.membershipType)) continue;

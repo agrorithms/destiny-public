@@ -16,7 +16,7 @@ import { foldEntriesIntoPlayerRuns } from './entry-fold';
 import { getDb } from './index';
 import { prepareNameWrite } from './search-names';
 import type { PlayerInfo } from '../bungie/types';
-import { parseNameSearch } from '../bungie/search-mapping';
+import { CODE_LENGTH, parseNameSearch } from '../bungie/search-mapping';
 import { getAllRaidDefinitions, getHashesWithDifficulty } from '../bungie/manifest';
 import type { Difficulty } from '../bungie/difficulty';
 
@@ -711,12 +711,12 @@ export interface PlayerSearchResult {
  */
 export function searchPlayersByName(query: string, limit: number = 10): PlayerSearchResult[] {
     const { name, code } = parseNameSearch(query);
-    if (!name || (code && code.length > 4)) return [];
+    if (!name || (code && code.length > CODE_LENGTH)) return [];
 
     const db = getDb();
     const byCode = code ? 'AND bungie_global_display_name_code BETWEEN ? AND ?' : '';
     // `99` is any code from 9900 to 9999.
-    const codeRange = code ? [Number(code.padEnd(4, '0')), Number(code.padEnd(4, '9'))] : [];
+    const codeRange = code ? [Number(code.padEnd(CODE_LENGTH, '0')), Number(code.padEnd(CODE_LENGTH, '9'))] : [];
     const columns = code ? ['search_name'] : ['search_name', 'search_platform_name'];
     // The last character there is, so the range is every name that goes on after `name`.
     const longerNames = [name, `${name}\u{10FFFF}`];

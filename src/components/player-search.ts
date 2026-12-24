@@ -1,4 +1,4 @@
-import { MIN_BUNGIE_BASE_NAME, MIN_SEARCH_TEXT, parseNameSearch, parseQuery, toSearchKey, type SearchRow } from '../lib/bungie/search-mapping';
+import { CODE_LENGTH, MIN_BUNGIE_BASE_NAME, MIN_SEARCH_TEXT, parseNameSearch, parseQuery, toSearchKey, type SearchRow } from '../lib/bungie/search-mapping';
 
 /**
  * What the player search shows and does (#308), with no React in it: the list, the messages and
@@ -243,10 +243,9 @@ function matchesTypedCode(row: SearchRow, text: string): boolean {
 }
 
 function isFullCodeTyped(text: string): boolean {
-    return parseNameSearch(text).code?.length === 4;
+    return parseNameSearch(text).code?.length === CODE_LENGTH;
 }
 
-/** Every code has exactly four digits, zeros in front included, so nobody can match a longer one. */
 function isTypedCodeTooLong(text: string): boolean {
-    return (parseNameSearch(text).code?.length ?? 0) > 4;
+    return (parseNameSearch(text).code?.length ?? 0) > CODE_LENGTH;
 }

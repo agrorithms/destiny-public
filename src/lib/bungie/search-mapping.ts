@@ -39,6 +39,27 @@ export function parseQuery(query: string): ParsedSearchQuery {
     return { text, baseName, partialCode, exactCode };
 }
 
+/**
+ * How a name is compared, wherever a search compares two: the form stored in `players.search_name`
+ * and `search_platform_name`, and the form of the typed text. In JavaScript, because SQLite's
+ * `LOWER` only knows plain English letters. Changing what it returns means running
+ * `npm run backfill-search-names` again, or the stored names no longer match.
+ */
+export function toSearchKey(name: string): string {
+    return name;
+}
+
+export interface NameSearch {
+    /** A search key. */
+    name: string;
+    /** The digits typed after the last `#`, or null when there are none. */
+    code: string | null;
+}
+
+export function parseNameSearch(query: string): NameSearch {
+    return { name: query, code: null };
+}
+
 /** A player as the search box lists them, whichever search found them. */
 export interface SearchRow {
     membershipId: string;

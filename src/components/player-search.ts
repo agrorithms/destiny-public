@@ -59,7 +59,7 @@ export interface SearchView {
     rows: SearchRow[];
     highlightedId: string | null;
     messages: SearchMessage[];
-    /** The rows share a Base Name with others, and none has the one typed. */
+    /** Rows are listed and none has the Base Name typed: say that names can be shared. */
     namesakeHint: boolean;
 }
 
@@ -96,12 +96,14 @@ export function toRow(player: PlayerInfo): SearchRow {
 }
 
 export function viewSearch(state: SearchState): SearchView {
+    const rows = listRows(state);
+    const baseName = parseQuery(state.text).baseName.toLowerCase();
     return {
         open: state.closed === null && canSearch(state.text),
-        rows: listRows(state),
+        rows,
         highlightedId: state.highlightedId,
-        messages: [],
-        namesakeHint: false,
+        messages: messagesFor(state, rows.length > 0),
+        namesakeHint: rows.length > 0 && !rows.some((row) => row.baseName.toLowerCase() === baseName),
     };
 }
 
@@ -179,6 +181,23 @@ export function left(state: SearchState): SearchState {
 
 export function focused(state: SearchState): SearchState {
     return state.closed === 'left' ? { ...state, closed: null } : state;
+}
+
+function messagesFor(state: SearchState, hasRows: boolean): SearchMessage[] {
+    const { local, bungie } = state;
+    const messages = progressMessages(state, hasRows);
+    const finished = isLocalFinished(state) && isBungieFinished(state);
+    if (finished && local?.error && !hasRows) messages.push({ text: local.error, isError: true });
+    if (finished && bungie?.error) messages.push({ text: bungie.error, isError: true });
+    if (bungie?.hasMore && (hasRows || finished)) messages.push({ text: 'More players on Bungie. Keep typing or add the #code.' });
+    return messages;
+}
+
+function progressMessages(state: SearchState, hasRows: boolean): SearchMessage[] {
+    if (!isLocalFinished(state)) return [{ text: 'Searching…' }];
+    if (!isBungieFinished(state)) return [{ text: hasRows ? 'Searching Bungie…' : 'Searching…' }];
+    if (hasRows || state.local?.error) return [];
+    return [{ text: state.bungie?.error ? 'No tracked players found' : 'No players found' }];
 }
 
 function isLocalFinished(state: SearchState): boolean {

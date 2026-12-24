@@ -3,7 +3,7 @@
 Spec: [#308](https://github.com/agrorithms/destiny-public/issues/308). Out of scope: #309.
 
 ### Run state — #308
-Path full · UI yes · base main @ 14ad04c · models: defaults · pass: re-review of the fixes (in progress); fix done @ 1ad0493; review done; simplify done @ 23c2e5e
+Path full · UI yes · base main @ 14ad04c · models: defaults · pass: re-review done, stopped on C4 and C5; fix done @ 1ad0493; review done; simplify done @ 23c2e5e
 Suite: pass @ 954922a (e2e 283, visual:check 86) · Mutation: 100% overall (232/232) @ 954922a
 Decisions:
 - Start (2026-12-24): seams approved, with the eight gap decisions and the defaults below. `CONTEXT.md` glossary entries are the first commit. `AGENTS.md` is left alone.
@@ -22,8 +22,10 @@ Open findings:
 - S4 · client-api.ts docblock · safe polish · fixed
 - S6 · e2e-coverage.md stale to-do · safe polish · fixed
 - S7 · player-search.spec.ts `expectStillAtStart` is async for nothing · safe polish · fixed
+- C4 · player-search.spec.ts · "Bungie isn't asked" is checked before the 700 ms timer could fire, so it can't fail (test only) · open
+- C5 · player-search.test.ts · one `shouldAskBungie` case has a Base Name too short to reach the rule it is about (test only) · open
 Follow-up candidates: none
-Waiting on: nothing
+Waiting on: fix C4 and C5 now; then push and PR
 
 ## Approved seams
 

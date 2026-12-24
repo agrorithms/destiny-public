@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/api/recent-finishes/route';
 import type { RecentFinish } from '@/lib/db/queries';
-import { resetTestDb } from '../helpers/db';
+import { resetTestDb, testDb } from '../helpers/db';
+import { withDbQuiesced } from '../helpers/db-quiesce';
 import { DP_EPIC, NON_RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../helpers/pgcr-builder';
 import { seedPlayer, seedRun, seedRunEndingAt, type SeedRunOptions } from '../helpers/seed';
 
@@ -224,5 +225,53 @@ describe('what a row says', () => {
         expect((await finishes())[0].finishers).toEqual([
             { membershipId: 'p9', membershipType: 2, displayName: 'Guardian-p9' },
         ]);
+    });
+});
+
+describe('caching', () => {
+    function secondsLater(seconds: number): void {
+        vi.setSystemTime((now + seconds) * 1000);
+    }
+
+    it('keeps its answer for 15 seconds, and lets the shared cache do the same', async () => {
+        seedFinish('100', { endedAgo: 5 * MINUTE });
+        const response = await GET();
+        expect(response.headers.get('Cache-Control')).toBe('public, max-age=0, s-maxage=15, stale-while-revalidate=30');
+        expect((await response.json()).finishes).toMatchObject([{ instanceId: '100' }]);
+
+        seedFinish('101', { endedAgo: MINUTE });
+        secondsLater(14);
+        expect(await listedIds()).toEqual(['100']);
+        secondsLater(15);
+        expect(await listedIds()).toEqual(['101', '100']);
+    });
+
+    // The Tracker's own Downtime Cleanup closes the database to the site.
+    it('answers 503 while the database is closed, cached nowhere', async () => {
+        seedFinish('100', { endedAgo: MINUTE });
+        await withDbQuiesced(async () => {
+            const response = await GET();
+            expect(response.status).toBe(503);
+            expect(response.headers.get('Cache-Control')).toBe('no-store');
+        });
+
+        expect(await listedIds()).toEqual(['100']);
+    });
+
+    it('answers 500 when the list cannot be read, cached nowhere', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+        seedFinish('100', { endedAgo: MINUTE });
+        testDb().exec('ALTER TABLE pgcr_players RENAME TO pgcr_players_gone');
+        try {
+            const response = await GET();
+            expect(response.status).toBe(500);
+            expect(response.headers.get('Cache-Control')).toBe('no-store');
+            expect(await response.json()).toEqual({ error: 'Internal server error' });
+        } finally {
+            testDb().exec('ALTER TABLE pgcr_players_gone RENAME TO pgcr_players');
+            logged.mockRestore();
+        }
+
+        expect(await listedIds()).toEqual(['100']);
     });
 });

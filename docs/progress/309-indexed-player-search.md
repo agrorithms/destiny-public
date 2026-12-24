@@ -4,7 +4,7 @@ Spec: [#309](https://github.com/agrorithms/destiny-public/issues/309). Builds on
 
 ### Run state — #309
 Path full · UI yes · base main @ 9a4209f · models: defaults · pass: finish (in progress)
-Suite: pass @ 7d5ca09 (e2e 284, visual:check 86, no overflow) · Mutation: 99.3% @ f98f166, stale: re-run in progress
+Suite: pass @ 7d5ca09 (e2e 284, visual:check 86, no overflow) · Mutation: 97.5% overall (154/158) @ 768bad8
 Decisions:
 - Start (2026-12-24): branch, path and seams approved, with the decisions below.
 - After implement: a first search over 50 ms, when its part of the index isn't in the OS file cache, is accepted.
@@ -31,7 +31,7 @@ Follow-up candidates:
 - `scripts/discover.ts` always passes a null code, so a renamed player keeps the old one · existing bug
 - a session check on a requested player stores the Base Name as the Platform Name (`active-sessions.ts:162`) · existing bug
 - the scanner and bulk discovery use `code || null`, which would drop code `0000` · existing bug, no stored player has it
-Waiting on: nothing
+Waiting on: Finish — C4, the four mutants, the five follow-ups, push and PR
 
 ## Decisions
 
@@ -183,12 +183,15 @@ them, and `/` and `/leaderboard` load with every asset. Building the new version
 
 ## Mutation
 
-`f98f166`, full run with `--typecheck`: 99.3% overall (136 of 137 scored; 40 compile errors). The first run had 18
-undetected; two kill loops.
+`768bad8` (code as at `7d5ca09`), full run with `--typecheck`: 97.5% overall (154 of 158 scored; 45 compile errors), PASS.
+Two kill loops used, both before the review.
 
 ## Surviving mutants
 
 - `src/lib/scanner/index.ts:268`, condition to `true`: prepares the statements again on every call. Equivalent.
+- `src/app/api/players/search/route.ts:33`, `''` to other text: neither is a number. Equivalent.
+- `src/lib/bungie/search-mapping.ts:221`, the `undefined` check to `false`: `"undefined"` never starts with a digit. Equivalent.
+- `src/lib/bungie/search-mapping.ts:219`, `''` to other text: the fallback is redundant, `displayName` is always set. Can go.
 
 ## Local check steps (for the PR)
 

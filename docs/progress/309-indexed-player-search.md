@@ -81,6 +81,13 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
    - [x] measured criteria, on a scratch copy
    - [x] `docs/decisions.md`: the runbook
    - [x] `docs/e2e-coverage.md`
+8. Simplify pass
+   - [x] `src/lib/db/search-names.ts`: `prepareDiscoveredPlayerUpsert`, for the scanner, bulk discovery and
+     `scripts/discover.ts`, which each had the same SQL
+   - [x] `src/lib/bungie/search-mapping.ts`: `CODE_LENGTH`, for the server and the browser
+   - [x] `src/components/player-search.ts`: the server's answer is no longer filtered by code again
+   - [x] `scripts/lib/args.ts` (new), `e2e/support/clock.ts` (new), `tests/helpers/scanner-position.ts` (new):
+     helpers that were written out more than once
 
 ## Red runs
 
@@ -92,6 +99,9 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
 | The fill | 5 of 5 (typed stubs) | `bf82ee6` |
 | The browser's rules | 6 of 84: starts with, no Platform Names after a code, the shared helper in three places, Enter after a full code | `4b71172` |
 | The delay (Playwright) | 1 of 31: the Tracker asked 100 ms late | `371471e` |
+
+Simplify moved the browser's code tests from the server's answer to the rows kept while it is awaited. Bite
+proof: without the code check in `matchesText`, 4 of 73 fail; without the limit in `isTypedCodeTooLong`, 3.
 
 Tests added after the code, to kill mutants or pin what stays: stopping once the limit is reached, the stored
 columns, a write that matches no player, and the scanner's and bulk discovery's code and platform checks.

@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
-import { RECENT_FINISHES, RECENT_FINISH_STATS, recentFinisher, removeRecentFinishes, seedRecentFinishes } from './support/seed-world';
+import { RECENT_FINISHES, RECENT_FINISH_STATS, recentFinisher, removeRecentFinishes } from './support/seed-world';
+import { seedListedRecentFinishes } from './support/recent-finishes';
 import { expect, test } from './support/test-fixtures';
 import { expectNoElementOverflow, expectNoOverflow } from './support/viewport';
 
@@ -16,11 +17,7 @@ import { expectNoElementOverflow, expectNoOverflow } from './support/viewport';
 let seededAt: number;
 
 test.beforeAll(async ({ request }) => {
-    seededAt = seedRecentFinishes();
-    // The server keeps its answer for 15 seconds, so one it gave before the seeding may still stand.
-    await expect
-        .poll(async () => (await (await request.get('/api/recent-finishes')).json()).finishes?.[0]?.instanceId, { timeout: 20_000 })
-        .toBe(RECENT_FINISHES[0].instanceId);
+    seededAt = await seedListedRecentFinishes(request);
 });
 
 test.afterAll(() => {

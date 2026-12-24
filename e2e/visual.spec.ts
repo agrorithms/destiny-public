@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from './support/test-fixtures';
-import { LEADERBOARD_PLAYERS, RECENT_FINISHES, removeRecentFinishes, seedRecentFinishes } from './support/seed-world';
+import { LEADERBOARD_PLAYERS, removeRecentFinishes } from './support/seed-world';
+import { seedListedRecentFinishes } from './support/recent-finishes';
 import { VISUAL_CHECK_DIR } from './support/visual-check-dir';
 import { expectNoOverflow } from './support/viewport';
 
@@ -83,12 +84,8 @@ function allRoutes(): Route[] {
  * and Raid Stats these runs would change what the other screenshots show.
  */
 async function withRecentFinishes(page: Page, run: () => Promise<void>): Promise<void> {
-    seedRecentFinishes();
     try {
-        // The server keeps its answer for 15 seconds, so an earlier one may still stand.
-        await expect
-            .poll(async () => (await (await page.request.get('/api/recent-finishes')).json()).finishes?.[0]?.instanceId, { timeout: 20_000 })
-            .toBe(RECENT_FINISHES[0].instanceId);
+        await seedListedRecentFinishes(page.request);
         await run();
     } finally {
         removeRecentFinishes();

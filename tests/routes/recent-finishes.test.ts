@@ -11,19 +11,17 @@ import { seedPlayer, seedRun, seedRunEndingAt, type SeedRunOptions } from '../he
  * are on it, in what order, and what each row says.
  *
  * The clock is faked (`Date` only) so both sides of the 30-minute line can be tested exactly, and
- * each test starts an hour after the last: the route keeps its answer for 15 seconds, so a test on
- * the same clock would be given the previous test's list.
+ * each test starts at least an hour after the last: the route keeps its answer for 15 seconds, so
+ * a test on the same clock would be given the previous test's list.
  */
 
 const MINUTE = 60;
-let clock = Math.floor(Date.now() / 1000);
 /** The current time of the running test, Unix seconds. */
-let now = clock;
+let now = Math.floor(Date.now() / 1000);
 
 beforeEach(() => {
     resetTestDb();
-    clock += 60 * MINUTE;
-    now = clock;
+    now += 60 * MINUTE;
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(now * 1000);
 });

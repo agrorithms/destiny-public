@@ -1,7 +1,7 @@
 import { getDb } from '../../src/lib/db';
 import { deleteActiveSessionForPlayer, upsertActiveSession } from '../../src/lib/db/queries';
-import { hoursAgo, seedPlayer, seedRun } from '../../tests/helpers/seed';
-import { DP_EPIC, RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../../tests/helpers/pgcr-builder';
+import { hoursAgo, nowSec, seedPlayer, seedRun } from '../../tests/helpers/seed';
+import { DP_EPIC, VOG_MASTER, VOG_NORMAL } from '../../tests/helpers/pgcr-builder';
 import { fixtureRunId } from './fixture-db';
 
 /**
@@ -693,10 +693,8 @@ export function endFireteams(options: EndFireteamsOptions): void {
 interface RecentFinishFixture {
     instanceId: string;
     hash: number;
-    raidName: string;
-    /** The run's length, and how it reads on the row. */
+    /** The run's length. */
     seconds: number;
-    duration: string;
     checkpoint?: boolean;
     finishedBy: readonly number[];
     leftBy?: readonly number[];
@@ -715,13 +713,13 @@ export const RECENT_FINISH_STATS = { kills: 40, deaths: 3 } as const;
  * and six finishers whose names are as long as a Bungie Name gets.
  */
 export const RECENT_FINISHES: readonly RecentFinishFixture[] = [
-    { instanceId: '95001', hash: VOG_MASTER, raidName: 'Vault of Glass', seconds: 3725, duration: '1:02:05', finishedBy: [1, 2], leftBy: [3] },
-    { instanceId: '95002', hash: RAID_B.hash, raidName: RAID_B.name, seconds: 754, duration: '12:34', checkpoint: true, finishedBy: [1, 2, 3] },
-    { instanceId: '95003', hash: DP_EPIC, raidName: 'The Desert Perpetual', seconds: 2700, duration: '45:00', finishedBy: [2] },
-    { instanceId: '95004', hash: RAID_HASH, raidName: RAID_A.name, seconds: 120, duration: '2:00', finishedBy: [3] },
-    { instanceId: '95005', hash: LIST_RAID.hash, raidName: LIST_RAID.name, seconds: 2400, duration: '40:00', finishedBy: [4, 5, 6, 7, 8, 9] },
+    { instanceId: '95001', hash: VOG_MASTER, seconds: 3725, finishedBy: [1, 2], leftBy: [3] },
+    { instanceId: '95002', hash: RAID_B.hash, seconds: 754, checkpoint: true, finishedBy: [1, 2, 3] },
+    { instanceId: '95003', hash: DP_EPIC, seconds: 2700, finishedBy: [2] },
+    { instanceId: '95004', hash: RAID_A.hash, seconds: 120, finishedBy: [3] },
+    { instanceId: '95005', hash: LIST_RAID.hash, seconds: 2400, finishedBy: [4, 5, 6, 7, 8, 9] },
     ...['95006', '95007', '95008', '95009', '95010'].map((instanceId) => ({
-        instanceId, hash: VOG_NORMAL, raidName: 'Vault of Glass', seconds: 1800, duration: '30:00', finishedBy: [1],
+        instanceId, hash: VOG_NORMAL, seconds: 1800, finishedBy: [1],
     })),
 ];
 
@@ -742,7 +740,7 @@ export function recentFinisher(player: number): { membershipId: string; name: st
  * whoever calls this calls {@link removeRecentFinishes} when done.
  */
 export function seedRecentFinishes(): number {
-    const now = Math.floor(Date.now() / 1000);
+    const now = nowSec();
     for (let player = 1; player <= RECENT_FINISH_PLAYERS; player++) {
         const { membershipId, name, code } = recentFinisher(player);
         seedPlayer(membershipId, name, code);

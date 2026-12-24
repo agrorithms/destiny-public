@@ -46,11 +46,11 @@ function prepareSearchNameSync(db: Database.Database): (row: NamedRow) => boolea
  * The keys come from the names the row ends up with, not from the ones passed in: most writers
  * keep the stored name when the incoming one is missing.
  */
-export function prepareNameWrite<Params extends unknown[]>(db: Database.Database, sql: string): (...params: Params) => void {
+export function prepareNameWrite(db: Database.Database, sql: string): (...params: unknown[]) => void {
     const write = db.prepare(`${sql} RETURNING ${NAMED_ROW_COLUMNS}`);
     const sync = prepareSearchNameSync(db);
 
-    return db.transaction((...params: Params) => {
+    return db.transaction((...params: unknown[]) => {
         const row = write.get(...params) as NamedRow | undefined;
         if (row) sync(row);
     });

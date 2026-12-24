@@ -51,18 +51,18 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
 ## Files
 
 1. The name rules, red then green
-   - [ ] `src/lib/bungie/search-mapping.test.ts`
-   - [ ] `src/lib/bungie/search-mapping.ts`: `toSearchKey`, `parseNameSearch`
+   - [x] `src/lib/bungie/search-mapping.test.ts`
+   - [x] `src/lib/bungie/search-mapping.ts`: `toSearchKey`, `parseNameSearch`
 2. The search, red then green
-   - [ ] `tests/db/player-search.test.ts` (new), `tests/db/player-search-index.test.ts` (new)
-   - [ ] `src/lib/db/schema.ts`: two columns, two indexes
-   - [ ] `src/lib/db/search-names.ts` (new): the one place that writes the two columns
-   - [ ] `src/lib/db/queries.ts`: the search, and the crawler's upsert
-   - [ ] `src/app/api/players/search/route.ts`, `tests/routes/player-search.test.ts`
+   - [x] `tests/db/player-search.test.ts` (new), `tests/db/player-search-index.test.ts` (new)
+   - [x] `src/lib/db/schema.ts`: two columns, two indexes
+   - [x] `src/lib/db/search-names.ts` (new): the one place that writes the two columns
+   - [x] `src/lib/db/queries.ts`: the search, and the crawler's upsert
+   - [x] `src/app/api/players/search/route.ts`, `tests/routes/player-search.test.ts`
 3. The other four writers, red then green
-   - [ ] `tests/db/player-name-writers.test.ts` (new)
-   - [ ] `src/lib/scanner/index.ts`, `src/lib/discovery/snowball-concurrent.ts`
-   - [ ] `scripts/discover.ts`, `scripts/cleanup/backfill-player-names.ts`
+   - [x] `tests/db/player-name-writers.test.ts` (new)
+   - [x] `src/lib/scanner/index.ts`, `src/lib/discovery/snowball-concurrent.ts`
+   - [x] `scripts/discover.ts`, `scripts/cleanup/backfill-player-names.ts`
 4. The fill, red then green
    - [ ] `tests/scripts/backfill-search-names.test.ts` (new)
    - [ ] `src/lib/db/search-names.ts`, `scripts/backfill-search-names.ts` (new), `package.json`

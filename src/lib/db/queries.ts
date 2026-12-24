@@ -82,7 +82,7 @@ function getPlayerUpserts(): NonNullable<typeof playerUpserts> {
     const db = getDb();
 
     if (playerUpserts?.db !== db) {
-        const upsertStmt = db.prepare(`
+        const writeNames = prepareNameWrite(db, `
     INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code)
     VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(membership_id) DO UPDATE SET
@@ -104,7 +104,7 @@ function getPlayerUpserts(): NonNullable<typeof playerUpserts> {
   `);
 
         const upsertOne = (player: PlayerInfo): void => {
-            upsertStmt.run(
+            writeNames(
                 player.membershipId,
                 player.membershipType,
                 player.displayName,

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { runConcurrentDiscovery } from '../src/lib/discovery/snowball-concurrent';
 import { getDbStats } from '../src/lib/db/queries';
 import { getDb, closeDb } from '../src/lib/db';
+import { prepareNameWrite } from '../src/lib/db/search-names';
 import { getAllRaidDefinitions } from '../src/lib/bungie/manifest';
 import { BungieClient, BungieAPIError } from '../src/lib/bungie/client';
 import { isRaidActivityHash, getRaidKeyFromHash } from '../src/lib/bungie/manifest';
@@ -230,7 +231,7 @@ async function runBackwardScan(client: BungieClient): Promise<{
     let playersDiscovered = 0;
     let consecutiveMisses = 0;
 
-    const upsertPlayer = db.prepare(`
+    const upsertPlayer = prepareNameWrite(db, `
     INSERT INTO players (membership_id, membership_type, display_name, bungie_global_display_name, bungie_global_display_name_code, discovered_at, is_active)
     VALUES (?, ?, ?, ?, ?, unixepoch(), 1)
     ON CONFLICT(membership_id) DO UPDATE SET
@@ -318,7 +319,7 @@ async function runBackwardScan(client: BungieClient): Promise<{
                 let added = 0;
                 for (const entry of entries) {
                     if (!VALID_MEMBERSHIP_TYPES.has(Number(entry.membershipType))) continue;
-                    upsertPlayer.run(
+                    upsertPlayer(
                         entry.membershipId,
                         entry.membershipType,
                         entry.displayName,

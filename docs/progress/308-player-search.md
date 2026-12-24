@@ -87,6 +87,11 @@ Defaults:
    - [x] `PlayerSearch.tsx`: every state change goes through `update` or `submit`
    - [x] spec helpers: `nextPaint`, one `release`
 
+8. Review fixes
+   - [x] C1/S1, I2: `player-search.ts`
+   - [x] C2, C3/S2, S3: `PlayerSearch.tsx`
+   - [x] S4: `client-api.ts` comment; S6: `docs/e2e-coverage.md`; S7: `player-search.spec.ts`
+
 ## Red runs and bite proofs
 
 Red runs:
@@ -100,6 +105,11 @@ Red runs:
 | Pure module: Enter | 11 of 19 | `e18feb2` |
 | Pure module: messages | 11 of 15 | `c5b4e26` |
 | Behaviour specs (Playwright) | 20 of 22, against the old component with the roles added | `131c52f` |
+| Review fixes, unit: codes of five digits or more, an arrow key after Enter | 5 of 78; the leading-zero tests were green, as pins | `55a9b0a` |
+| Review fixes (Playwright): the same two, focus after opening, the list as a Tab stop, the error's contrast | 5 of 5 | `55a9b0a` |
+
+C2 and C3 were inferred from the code; both are real in Chromium. After the click the box was still
+focused, and the second Tab from the box went to the scrolling list instead of leaving the search.
 
 What the behaviour specs showed on the old component:
 
@@ -122,6 +132,9 @@ Breaks, two builds, all reverted: every spec above failed on its own break. The 
 
 Mutation at `9307619`, full run with `--typecheck`: 100% (220 of 220 scored; 94 compile errors, 5
 static). The first run had 15 survivors; one kill loop. No disable comments.
+
+Mutation at `954922a`, after the review fixes, full run with `--typecheck`: 100% (232 of 232 scored; 98
+compile errors, 5 static). The run before it had 3 survivors; one kill loop. No disable comments.
 
 ## Local check steps (for the PR)
 

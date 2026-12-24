@@ -234,8 +234,14 @@ test.describe('the suggestions', () => {
     test('a code of five digits or more finds nobody, without asking Bungie', async ({ page }) => {
         const search = await drivePlayerSearch(page);
         search.bungie.answer(TARGET.name, { players: [TARGET], hasMore: true });
+        await page.clock.install();
         await search.open(START);
         await search.box.fill('Target94#94011');
+        await expect(search.status).toHaveText('No players found');
+
+        // Past the pause after which Bungie would have been asked.
+        await page.clock.runFor(1000);
+        await nextPaint(page);
         await expect(search.status).toHaveText('No players found');
         expect(search.bungie.asked).toEqual([]);
     });

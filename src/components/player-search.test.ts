@@ -181,7 +181,7 @@ describe('asking Bungie', () => {
     it('is skipped for more digits than a code has, which nobody can match', () => {
         expect(shouldAskBungie(type('Sky#12345'))).toBe(false);
         expect(shouldAskBungie(type('Sky #001234'))).toBe(false);
-        expect(shouldAskBungie(type('A#5555#12345'))).toBe(false);
+        expect(shouldAskBungie(type('Sky#5555#12345'))).toBe(false);
     });
 
     it('is not skipped for up to four digits, leading zeros included', () => {

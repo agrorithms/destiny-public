@@ -30,6 +30,7 @@ function formatResults(text: string, localResults: PlayerSearchResult[]): Search
 // server's Bungie API budget.
 export async function GET(request: NextRequest) {
     const query = (request.nextUrl.searchParams.get('query') || '').trim();
+    // Stryker disable next-line StringLiteral: any other text without digits is no number either, so the default is used
     const requestedLimit = parseInt(request.nextUrl.searchParams.get('limit') ?? '', 10);
     const limit = Number.isNaN(requestedLimit) ? DEFAULT_LIMIT : Math.min(Math.max(requestedLimit, 1), MAX_LIMIT);
 

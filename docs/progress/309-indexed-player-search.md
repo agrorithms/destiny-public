@@ -112,6 +112,7 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
    - [x] Q1 `src/lib/db/schema.ts`, `tests/db/player-search-index.test.ts`; fill time and size measured again
    - [x] S1 `tests/db/player-search.test.ts`; S2 `scripts/backfill-player-names.ts`, `tests/db/player-name-writers.test.ts`
    - [x] S3 `docs/decisions.md`; S4 `src/lib/db/search-names.ts`; S5 `src/components/player-search.ts` and its test
+   - [x] C4 `scripts/backfill-player-names.ts`, `tests/db/player-name-writers.test.ts`
 
 ## Red runs
 
@@ -126,6 +127,7 @@ Scratch copy of a 1.5M-player Tracker, x86, SQLite 3.51.2, medians. The code col
 | O1: 90 searches a minute | 1 of 1: refused from the 31st | `226944b` |
 | C1, C2, C3, Q2 | 7 of 209, one or more for each | `946554f` |
 | Q1, S2 | 6 of 49: the index is not partial; five of the eight bad values | `026c5fe` |
+| C4: a bad `--limit` stops the name backfill | 8 of 41, all eight bad values: it ran and exited 0 | `0c21c61` |
 
 Simplify moved the browser's code tests from the server's answer to the rows kept while it is awaited. Bite
 proof: without the code check in `matchesText`, 4 of 73 fail; without the limit in `isTypedCodeTooLong`, 3.
@@ -188,10 +190,9 @@ Two kill loops used, both before the review.
 
 ## Surviving mutants
 
-- `src/lib/scanner/index.ts:268`, condition to `true`: prepares the statements again on every call. Equivalent.
-- `src/app/api/players/search/route.ts:33`, `''` to other text: neither is a number. Equivalent.
-- `src/lib/bungie/search-mapping.ts:221`, the `undefined` check to `false`: `"undefined"` never starts with a digit. Equivalent.
-- `src/lib/bungie/search-mapping.ts:219`, `''` to other text: the fallback is redundant, `displayName` is always set. Can go.
+- `src/lib/scanner/index.ts:269`
+- `src/app/api/players/search/route.ts:34`
+- `src/lib/bungie/search-mapping.ts:222`
 
 ## Local check steps (for the PR)
 

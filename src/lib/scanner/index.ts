@@ -265,6 +265,7 @@ function getScannerPlayerUpsertTransaction(): (entries: ScannerPlayerEntry[]) =>
     const db = getDb();
 
     // Rebuild prepared statements if DB instance changes (for safety in long-lived runtimes).
+    // Stryker disable next-line ConditionalExpression: true only prepares the same statements again on every call
     if (playerUpsert?.db !== db) {
         const upsertPlayer = prepareDiscoveredPlayerUpsert(db);
 

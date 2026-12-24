@@ -216,8 +216,9 @@ export function filterByPartialCode(players: PlayerInfo[], parsed: ParsedSearchQ
 
     const typedName = toSearchKey(parsed.baseName);
     return players.filter((player) => {
-        const playerName = toSearchKey(player.bungieGlobalDisplayName || player.displayName || '');
+        const playerName = toSearchKey(player.bungieGlobalDisplayName || player.displayName);
         const playerCode = player.bungieGlobalDisplayNameCode;
+        // Stryker disable next-line ConditionalExpression: without the undefined check the code reads "undefined", which never starts with a digit
         if (playerName !== typedName || playerCode === undefined) return false;
 
         return String(playerCode).padStart(4, '0').startsWith(parsed.partialCode as string);

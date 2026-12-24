@@ -117,6 +117,9 @@ test.describe('when the list cannot be loaded', () => {
             const errors: Error[] = [];
             page.on('pageerror', (error) => errors.push(error));
             await fail(page);
+            // The server keeps a board it has answered, and one asked for now would hold this file's
+            // runs after they are removed.
+            await page.route('**/api/leaderboard*', (route) => route.abort());
             const asked = page.waitForRequest('**/api/recent-finishes');
             await page.goto('/');
             await asked;

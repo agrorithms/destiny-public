@@ -105,14 +105,27 @@ export function viewSearch(state: SearchState): SearchView {
     };
 }
 
-/** Enter and the Search button. */
+/**
+ * Enter and the Search button: opens the highlighted player, else an exact Bungie Name match,
+ * else the only result once both searches have finished. Before that it is remembered.
+ */
 export function submitted(state: SearchState): Submission {
-    return { state, open: null };
+    const { rows, highlightedId } = viewSearch(state);
+    const clear = rows.find((row) => row.membershipId === highlightedId)
+        ?? rows.find((row) => isExactMatch(row, state.text));
+    if (clear) return { state, open: clear };
+
+    if (!isLocalFinished(state) || !isBungieFinished(state)) {
+        return { state: { ...state, enterRemembered: true }, open: null };
+    }
+    // With more pages at Bungie, the one row listed is not the only answer.
+    const only = rows.length === 1 && !state.bungie?.hasMore ? rows[0] : null;
+    return { state: { ...state, enterRemembered: false }, open: only };
 }
 
 /** Applies a remembered Enter again, once an answer has arrived. */
 export function resolveRememberedEnter(state: SearchState): Submission {
-    return { state, open: null };
+    return state.enterRemembered ? submitted(state) : { state, open: null };
 }
 
 export function typed(state: SearchState, typedText: string): SearchState {
@@ -166,6 +179,15 @@ export function left(state: SearchState): SearchState {
 
 export function focused(state: SearchState): SearchState {
     return state.closed === 'left' ? { ...state, closed: null } : state;
+}
+
+function isLocalFinished(state: SearchState): boolean {
+    return state.local !== null || !canSearch(state.text);
+}
+
+/** Answered, or never going to be asked. */
+function isBungieFinished(state: SearchState): boolean {
+    return state.bungie !== null || (!state.bungieAsked && !shouldAskBungie(state));
 }
 
 function canSearch(text: string): boolean {

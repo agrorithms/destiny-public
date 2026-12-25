@@ -3,8 +3,8 @@
 Parent: #311. Built on #312, whose branch is the base.
 
 ### Run state — #313
-Path light · UI yes · base feat/312-just-finished-panel @ de579ff · models: defaults · pass: fix (suite rerun)
-Suite: not run · Mutation: not needed unless `.ts` under `src/` changes
+Path light · UI yes · base feat/312-just-finished-panel @ de579ff · models: defaults · pass: finish (waiting for the go-ahead)
+Suite: pass @ f5a8ca6 (e2e 299, visual:check 86, vitest 1658) · Mutation: no mutants to score (comments only) @ f5a8ca6
 Decisions:
 - Start approved: light path, seams all in `e2e/just-finished.spec.ts`, the fade checked by eye.
 - Only a mouse, or keyboard focus that shows (`:focus-visible`), holds the rows. A tap, or a click that leaves focus on a link, doesn't.
@@ -15,7 +15,7 @@ Open findings:
 - C2 · `JustFinished.tsx` `useHold` comment was wrong about taps · fixed
 - S1 · `pointer.ts` `isMouse` comment named only two callers · fixed
 Follow-up candidates: none
-Waiting on: nothing
+Waiting on: decline C1, push, and open the PR into #312's branch?
 
 ## Files
 

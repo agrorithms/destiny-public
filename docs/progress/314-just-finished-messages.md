@@ -16,3 +16,25 @@ Decisions:
 Open findings: none
 Follow-up candidates: none
 Waiting on: nothing
+
+## Files
+
+Commits 1 and 2 (red, code): the route says which message applies
+- [ ] `tests/routes/recent-finishes.test.ts`
+- [ ] `src/app/api/recent-finishes/route.ts`, `src/lib/db/queries.ts` (the 30-minute constant)
+
+Commits 3 and 4 (red, code): the panel shows it
+- [ ] `e2e/just-finished.spec.ts`
+- [ ] `src/components/JustFinished.tsx`
+
+Commits 5 and 6 (red, code): new finishes waiting
+- [ ] `e2e/just-finished.spec.ts`
+- [ ] `src/components/JustFinished.tsx`
+
+Commit 7: the maintenance screenshot
+- [ ] `e2e/visual.spec.ts`, `e2e/maintenance-banner.spec.ts` (comment)
+
+Commit 8: docs
+- [ ] `docs/e2e-coverage.md`, `docs/cloudflare.md`
+
+## Red runs and bite proofs

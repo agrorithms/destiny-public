@@ -3,7 +3,7 @@
 Parent: #311. Built on #312, whose branch is the base.
 
 ### Run state — #313
-Path light · UI yes · base feat/312-just-finished-panel @ de579ff · models: defaults · pass: finish (waiting for the go-ahead)
+Path light · UI yes · base feat/312-just-finished-panel @ de579ff · models: defaults · pass: done
 Suite: pass @ f5a8ca6 (e2e 299, visual:check 86, vitest 1658) · Mutation: no mutants to score (comments only) @ f5a8ca6
 Decisions:
 - Start approved: light path, seams all in `e2e/just-finished.spec.ts`, the fade checked by eye.
@@ -11,11 +11,11 @@ Decisions:
 - Back on the tab with keyboard focus still in the panel: fetch at once, rows held until focus leaves.
 - A first load that fails leaves the panel out, as in #312, until a refresh succeeds.
 Open findings:
-- C1 · `JustFinished.tsx` `useHold` · focus restored to a clicked link on return to the tab might count as keyboard focus and hold the rows · proposed decline: Chromium restores it without `:focus-visible` (`docs/e2e-coverage.md`)
+- C1 · `JustFinished.tsx` `useHold` · focus restored to a clicked link on return to the tab might count as keyboard focus and hold the rows · declined: Chromium restores it without `:focus-visible` (`docs/e2e-coverage.md`)
 - C2 · `JustFinished.tsx` `useHold` comment was wrong about taps · fixed
 - S1 · `pointer.ts` `isMouse` comment named only two callers · fixed
 Follow-up candidates: none
-Waiting on: decline C1, push, and open the PR into #312's branch?
+Waiting on: nothing
 
 ## Files
 

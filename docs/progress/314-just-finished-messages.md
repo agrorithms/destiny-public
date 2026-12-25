@@ -48,7 +48,7 @@ Simplify pass
 - [x] `src/app/api/recent-finishes/route.ts`, `src/components/JustFinished.tsx`
 - [x] `tests/routes/recent-finishes.test.ts`, `e2e/just-finished.spec.ts`, `e2e/visual.spec.ts` (no assertion changed)
 
-Review fixes
+Review fixes (S1 to S4 in 9554420; e2e 309 and visual:check 92 pass there)
 - [x] C1: `e2e/just-finished.spec.ts` (red 2123f9f), `src/components/JustFinished.tsx` (585e488)
 - [x] S1: `docs/cloudflare.md`, `src/app/api/recent-finishes/route.ts` (comment)
 - [x] S2: `e2e/support/recent-finishes.ts` (comment)

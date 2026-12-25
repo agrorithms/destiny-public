@@ -3493,8 +3493,7 @@ site-wide banner and the panel's message together, at all three widths in both t
 
 **Red runs.** Ten specs failed on a build without the messages, each on the missing message. The three
 waiting-count specs failed on a build without the count. The spec for a mouse already on the panel while
-it loaded failed on a build where the loading and loaded panels were one element, on
-the missing count.
+it loaded failed on a build where the loading and loaded panels were one element, on the missing count.
 
 **Bite proof.** The red runs stopped before the later assertions, so seven deliberate breaks went into one
 build, with every assertion made soft, and were reverted:

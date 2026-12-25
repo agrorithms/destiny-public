@@ -122,8 +122,8 @@ function FinishList({ latest, nowMs }: { latest: RecentFinish[]; nowMs: number }
 }
 
 /**
- * Whether a mouse is over the panel or keyboard focus is inside it. A tap counts as neither: it
- * never "leaves", and the link it focuses keeps that focus, so either would hold the rows for good.
+ * Whether a mouse is over the panel or keyboard focus is inside it. A tap counts as neither: the
+ * link it lands on keeps focus after the finger lifts, which would hold the rows for good.
  */
 function useHold() {
     const [hovered, setHovered] = useState(false);

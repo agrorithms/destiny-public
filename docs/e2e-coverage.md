@@ -3461,7 +3461,7 @@ deliberate breaks went into one build, with every assertion made soft, and were 
 
 | Break | Specs that failed |
 | --- | --- |
-| a touch holds the rows and a mouse doesn't | the hold spec, on the hovered row; the tap spec |
+| a touch holds the rows for good and a mouse doesn't | the hold spec, on the hovered row; the tap spec |
 | clicked focus holds the rows and keyboard focus doesn't | the hold spec, on the focused rows; the click spec; the tap spec |
 | rows keyed by position | the new row, among elements that were already there |
 | the fade ignores reduced motion | the reduced-motion spec |
@@ -3474,7 +3474,9 @@ once and the row fades in where it belongs.
 ### What is still NOT covered
 
 - A tab hidden by the browser itself: the spec sets `document.hidden` and sends the event.
-- Switching to another window with keyboard focus in the panel, which keeps the rows held. Playwright's
-  pages always count as focused.
+- Leaving for another tab or window and coming back, since Playwright's pages always count as focused.
+  Checked once by hand-written script in a Chromium window with that turned off: a link that was clicked
+  or tapped comes back without `:focus-visible`, so it doesn't hold the rows, and one reached with Tab
+  comes back with it, so it does. Safari and Firefox weren't checked.
 - A slow answer cancelled by the next request.
 - The messages (#314).

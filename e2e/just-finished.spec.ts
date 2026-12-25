@@ -1,18 +1,21 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import type { RecentFinish } from '../src/lib/db/queries';
+import type { RecentFinishesAnswer } from '../src/app/api/recent-finishes/route';
+import { recordBungieMaintenancePause } from '../src/lib/bungie/maintenance';
+import { resetMaintenanceState } from '../tests/helpers/bungie-maintenance';
+import { withDbQuiesced } from '../tests/helpers/db-quiesce';
 import { pauseClock } from './support/clock';
 import { RECENT_FINISHES, RECENT_FINISH_STATS, recentFinisher, removeRecentFinishes } from './support/seed-world';
 import { seedListedRecentFinishes } from './support/recent-finishes';
 import { expect, test } from './support/test-fixtures';
-import { expectNoElementOverflow, expectNoOverflow } from './support/viewport';
+import { boxOf, expectNoElementOverflow, expectNoOverflow } from './support/viewport';
 
 /**
- * The homepage's Just Finished panel (#312, #313): what a row shows, where its links go, five rows on
- * a phone, a homepage that still works when the list can't be loaded, and a list that refreshes itself
- * but holds still while it is being used.
+ * The homepage's Just Finished panel (#312, #313, #314): what a row shows, where its links go, five rows
+ * on a phone, a homepage that still works when the list can't be loaded, a list that refreshes itself but
+ * holds still while it is being used, and the message above it that says why nothing new is showing.
  *
- * Which runs are listed, in what order, and who is named are tests/routes/recent-finishes.test.ts's.
- * The messages are #314's.
+ * Which runs are listed, in what order, who is named, and which message applies are
+ * tests/routes/recent-finishes.test.ts's.
  *
  * Fixture namespace `95`: ten finishes, removed again afterwards, because finished runs count on the
  * leaderboards that later specs read.
@@ -23,9 +26,18 @@ test.beforeAll(async ({ request }) => {
     seededAt = await seedListedRecentFinishes(request);
 });
 
+// Every later spec reads the same state file, so a failed test must not leave the site paused.
+test.afterEach(() => {
+    resetMaintenanceState();
+});
+
 test.afterAll(() => {
     removeRecentFinishes();
 });
+
+const QUIET = 'No finished raids found in the last 30 minutes.';
+const MAINTENANCE = "Bungie's API is down for maintenance. Showing the latest finishes found.";
+const UNAVAILABLE = 'Recent finishes are unavailable right now';
 
 function panel(page: Page): Locator {
     return page.getByRole('region', { name: 'Just Finished' });
@@ -34,6 +46,20 @@ function panel(page: Page): Locator {
 /** The panel's rows. A finisher's list item sits inside one, so only the outer list's own count. */
 function rows(page: Page): Locator {
     return panel(page).getByRole('list', { name: 'Just Finished' }).locator('> li');
+}
+
+/** Exactly this message and no other, between the heading and the rows. Null for none. */
+async function expectMessage(page: Page, message: string | null): Promise<void> {
+    for (const text of [QUIET, MAINTENANCE, UNAVAILABLE]) {
+        await expect(panel(page).getByText(text, { exact: true })).toHaveCount(text === message ? 1 : 0);
+    }
+    if (message === null) return;
+    const box = await boxOf(panel(page).getByText(message, { exact: true }));
+    const heading = await boxOf(panel(page).getByRole('heading', { name: 'Just Finished' }));
+    expect(box.y).toBeGreaterThanOrEqual(heading.y + heading.height);
+    if (await rows(page).count() > 0) {
+        expect(box.y + box.height).toBeLessThanOrEqual((await boxOf(rows(page).nth(0))).y);
+    }
 }
 
 /** Opens the homepage with the browser's clock `seconds` after the seeding, so ages are exact. */
@@ -110,50 +136,73 @@ test.describe('at phone width', () => {
     });
 });
 
-// Until #314 gives it a message, a panel with nothing to show is left out.
 test.describe('when the list cannot be loaded', () => {
     for (const [failure, fail] of [
         ['an error answer', (page: Page) => page.route('**/api/recent-finishes', (route) => route.fulfill({ status: 500, json: { error: 'x' } }))],
         ['a lost request', (page: Page) => page.route('**/api/recent-finishes', (route) => route.abort())],
+        ['a closed database', null],
     ] as const) {
-        test(`${failure} leaves the panel out and the rest of the homepage working`, async ({ page }) => {
+        test(`${failure} leaves the unavailable message and the rest of the homepage working`, async ({ page }) => {
             const errors: Error[] = [];
             page.on('pageerror', (error) => errors.push(error));
-            await fail(page);
             // The server keeps a board it has answered, and one asked for now would hold this file's
             // runs after they are removed.
             await page.route('**/api/leaderboard*', (route) => route.abort());
-            const asked = page.waitForRequest('**/api/recent-finishes');
-            await page.goto('/');
-            await asked;
 
-            await expect(page.getByText('Just Finished')).toHaveCount(0);
-            await expect(page.getByRole('heading', { name: 'Destiny Farm Finder' })).toBeVisible();
-            const main = page.getByRole('main');
-            await expect(main.getByRole('link', { name: /^Active Sessions/ })).toHaveAttribute('href', '/active-sessions');
-            await main.getByRole('link', { name: /^Leaderboard/ }).click();
-            await expect(page).toHaveURL(/\/leaderboard/);
+            const visit = async () => {
+                await page.goto('/');
+                await expectMessage(page, UNAVAILABLE);
+                await expect(rows(page)).toHaveCount(0);
+                await expect(page.getByRole('heading', { name: 'Destiny Farm Finder' })).toBeVisible();
+                const main = page.getByRole('main');
+                await expect(main.getByRole('link', { name: /^Active Sessions/ })).toHaveAttribute('href', '/active-sessions');
+                await main.getByRole('link', { name: /^Leaderboard/ }).click();
+                await expect(page).toHaveURL(/\/leaderboard/);
+            };
+            if (fail) {
+                await fail(page);
+                await visit();
+            } else {
+                await withDbQuiesced(visit);
+            }
             expect(errors).toEqual([]);
         });
     }
+
+    test('rows already on screen stay under the message when the database closes, until it opens again', async ({ page }) => {
+        await openPaused(page);
+        await expect(rows(page)).toHaveCount(10);
+        await expectMessage(page, null);
+
+        await withDbQuiesced(async () => {
+            await refresh(page);
+            await expectMessage(page, UNAVAILABLE);
+            await expect(rows(page)).toHaveCount(10);
+        });
+
+        await refresh(page);
+        await expectMessage(page, null);
+        await expect(rows(page)).toHaveCount(10);
+    });
 });
 
-/** What `/api/recent-finishes` answers from now on, null for an error, and how often it was asked. */
-interface Feed {
-    finishes: RecentFinish[] | null;
+/** What `/api/recent-finishes` answers from now on, or an error when `fails`, and how often it was asked. */
+interface Feed extends RecentFinishesAnswer {
+    fails: boolean;
     requests: number;
 }
 
 /**
- * Stands in for the route, starting with its real answer. The server keeps an answer for 15 seconds,
+ * Stands in for the route, starting with its real answer. The server keeps its rows for 15 seconds,
  * so a run seeded mid-spec would not be listed by the next refresh.
  */
 async function stubFeed(page: Page, request: APIRequestContext): Promise<Feed> {
-    const { finishes } = await (await request.get('/api/recent-finishes')).json() as { finishes: RecentFinish[] };
-    const feed: Feed = { finishes, requests: 0 };
+    const answer = await (await request.get('/api/recent-finishes')).json() as RecentFinishesAnswer;
+    const feed: Feed = { ...answer, fails: false, requests: 0 };
     await page.route('**/api/recent-finishes', (route) => {
         feed.requests++;
-        return route.fulfill(feed.finishes ? { json: { finishes: feed.finishes } } : { status: 500, json: { error: 'x' } });
+        const { finishes, notice } = feed;
+        return route.fulfill(feed.fails ? { status: 500, json: { error: 'x' } } : { json: { finishes, notice } });
     });
     return feed;
 }
@@ -175,7 +224,7 @@ async function refresh(page: Page): Promise<void> {
 
 /** Puts a new finish fourth in the list, pushing the last one out. */
 function addFinish(feed: Feed, raidName: string, instanceId = '95099'): void {
-    const finishes = feed.finishes ?? [];
+    const { finishes } = feed;
     feed.finishes = [...finishes.slice(0, 3), { ...finishes[3], instanceId, raidName }, ...finishes.slice(3)].slice(0, 10);
 }
 
@@ -279,7 +328,7 @@ test.describe('refreshing', () => {
 
     test('ages stay right between refreshes and while the rows are held', async ({ page, request }) => {
         const feed = await stubFeed(page, request);
-        feed.finishes![0].endedAt = seededAt - 285;
+        feed.finishes[0].endedAt = seededAt - 285;
         await openPaused(page);
         await expect(rows(page).nth(0)).toContainText('ended 4m ago');
         await page.clock.runFor(20_000);
@@ -311,34 +360,95 @@ test.describe('refreshing', () => {
         expect(feed.requests).toBe(3);
     });
 
-    test('a failed refresh keeps the rows, and the next one that works updates them', async ({ page, request }) => {
+    test('a failed refresh keeps the rows under a message, and the next one that works updates them', async ({ page, request }) => {
         const feed = await stubFeed(page, request);
-        const listed = feed.finishes;
         await openPaused(page);
         await expect(rows(page)).toHaveCount(10);
 
-        feed.finishes = null;
+        feed.fails = true;
         await refresh(page);
         expect(feed.requests).toBe(2);
+        await expectMessage(page, UNAVAILABLE);
         await expect(rows(page)).toHaveCount(10);
 
-        feed.finishes = listed;
+        feed.fails = false;
         addFinish(feed, 'New Raid');
         await refresh(page);
         await expect(rows(page).nth(3)).toContainText('New Raid');
+        await expectMessage(page, null);
     });
 
-    test('a first load that failed is made good by the next refresh, with no fade', async ({ page, request }) => {
+    test('a first load that failed is made good by the next refresh, even under the mouse, with no fade', async ({ page, request }) => {
         const feed = await stubFeed(page, request);
-        const listed = feed.finishes;
-        feed.finishes = null;
+        feed.fails = true;
         await openPaused(page);
-        await expect(page.getByText('Just Finished')).toHaveCount(0);
+        await expectMessage(page, UNAVAILABLE);
+        // With no rows there is nothing to hold still.
+        await panel(page).getByText(UNAVAILABLE).hover();
 
-        feed.finishes = listed;
+        feed.fails = false;
         await refresh(page);
         await expect(rows(page)).toHaveCount(10);
+        await expectMessage(page, null);
         expect(await fades(page)).toEqual(NO_FADES);
+    });
+});
+
+test.describe('the message above the rows', () => {
+    // The server's side of quiet is the route test's: here the static world would have to be 30 minutes old.
+    test('says when nothing recent was found, over the rows, and goes when something is', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        feed.notice = 'quiet';
+        await openPaused(page);
+        await expect(rows(page)).toHaveCount(10);
+        await expectMessage(page, QUIET);
+
+        feed.notice = null;
+        await refresh(page);
+        await expectMessage(page, null);
+        await expect(rows(page)).toHaveCount(10);
+    });
+
+    test('says so when there is nothing to list at all', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        Object.assign(feed, { finishes: [], notice: 'quiet' });
+        await openPaused(page);
+        await expectMessage(page, QUIET);
+        await expect(rows(page)).toHaveCount(0);
+    });
+
+    test('waits with the rows while the panel is held', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        await rows(page).nth(0).hover();
+
+        feed.notice = 'maintenance';
+        await refresh(page);
+        await expectMessage(page, null);
+        feed.fails = true;
+        await refresh(page);
+        await expectMessage(page, null);
+
+        await page.mouse.move(0, 0);
+        await expectMessage(page, UNAVAILABLE);
+        await expect(rows(page)).toHaveCount(10);
+    });
+
+    test.describe('at phone width', () => {
+        test.use({ viewport: { width: 360, height: 780 } });
+
+        test('says when Bungie is down, over the latest finishes and below the site-wide banner', async ({ page }) => {
+            recordBungieMaintenancePause('e2e');
+            await openPaused(page);
+            await expectMessage(page, MAINTENANCE);
+            await expect(rows(page).filter({ visible: true })).toHaveCount(5);
+            await expect(page.getByText("Bungie's API is down for maintenance. No new data is being recorded until it's back.", { exact: true })).toBeVisible();
+            await expectNoOverflow(page);
+
+            resetMaintenanceState();
+            await refresh(page);
+            await expectMessage(page, null);
+        });
     });
 });
 

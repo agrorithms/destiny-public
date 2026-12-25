@@ -14,8 +14,9 @@
 
 /**
  * Whether a pointer is a mouse (#114, #115). A mouse hovers and drags; everything else — a
- * finger, a pen — taps, and never drags. One answer for both client components, so the
+ * finger, a pen — taps, and never drags. One answer for every client component, so the
  * tooltip and the drag cannot disagree about which kind of pointer they are looking at.
+ * The homepage's Just Finished panel asks it too, to hold its rows under a mouse only (#313).
  */
 export function isMouse(event: { pointerType: string }): boolean {
     return event.pointerType === 'mouse';

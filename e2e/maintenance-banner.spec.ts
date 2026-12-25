@@ -16,7 +16,7 @@ import { expectNoOverflow } from './support/viewport';
  * reads and this process writes through the code the crawler uses. Which message wins when both
  * hold is src/components/maintenance-banner.test.ts's; the routes are tests/routes/'s.
  *
- * At phone width, because `npm run visual:check` never sees a banner.
+ * At phone width, because `npm run visual:check` sees only the Bungie banner, and only on the homepage.
  *
  * Fixture namespace `93`: one fireteam, ended again afterwards.
  */

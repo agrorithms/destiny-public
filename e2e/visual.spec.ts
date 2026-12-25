@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page, Request } from '@playwright/test';
+import { recordBungieMaintenancePause } from '../src/lib/bungie/maintenance';
+import { resetMaintenanceState } from '../tests/helpers/bungie-maintenance';
 import { expect, test } from './support/test-fixtures';
 import { LEADERBOARD_PLAYERS, removeRecentFinishes } from './support/seed-world';
 import { seedListedRecentFinishes } from './support/recent-finishes';
@@ -35,6 +37,8 @@ const DYNAMIC_ROUTE_FIXTURES: Record<string, string> = {
     '/player/[membershipType]/[membershipId]': `/player/3/${LEADERBOARD_PLAYERS[0].membershipId}`,
 };
 
+const HOME_MAINTENANCE = 'home-maintenance';
+
 /**
  * Pages whose URL draws a different layout from the bare route, screenshotted as well.
  * The Raid Activity chart's 24-hour and 30-day presets (#195) put different ticks and
@@ -42,8 +46,12 @@ const DYNAMIC_ROUTE_FIXTURES: Record<string, string> = {
  * reads well at 360px. The Full Clears scope (#204) draws a sparser line, different default
  * raids and the no-estimate note. The Raid Stats tab (#200) is a second page under the same
  * route: its cards at 7 days, and at 30 days with the line that replaces the scope links.
+ *
+ * `home-maintenance` is the homepage again, during a Maintenance Pause (#314): the site-wide banner and the
+ * Just Finished panel's message say similar things, and only a human can say whether both should.
  */
 const EXTRA_ROUTES: Route[] = [
+    { slug: HOME_MAINTENANCE, path: '/' },
     { slug: 'activity-24h', path: '/activity?range=24h' },
     { slug: 'activity-30d', path: '/activity?range=30d' },
     { slug: 'activity-full', path: '/activity?scope=full' },
@@ -92,6 +100,16 @@ async function withRecentFinishes(page: Page, run: () => Promise<void>): Promise
     }
 }
 
+/** A real Maintenance Pause, which the server reads from the state file, for as long as `run` takes. */
+async function withMaintenancePause(run: () => Promise<void>): Promise<void> {
+    recordBungieMaintenancePause('visual check');
+    try {
+        await run();
+    } finally {
+        resetMaintenanceState();
+    }
+}
+
 /** How long no request may be awaiting its response before the page counts as drawn. */
 const QUIET_MS = 500;
 
@@ -126,8 +144,10 @@ for (const route of allRoutes()) {
         const width = page.viewportSize()?.width;
         const theme = testInfo.project.use.colorScheme === 'dark' ? 'dark' : 'light';
 
-        if (route.slug === 'home') await withRecentFinishes(page, () => gotoAndSettle(page, route.path));
-        else await gotoAndSettle(page, route.path);
+        const open = () => gotoAndSettle(page, route.path);
+        if (route.slug === 'home') await withRecentFinishes(page, open);
+        else if (route.slug === HOME_MAINTENANCE) await withMaintenancePause(() => withRecentFinishes(page, open));
+        else await open();
         await page.evaluate(() => document.fonts.ready);
 
         // The pre-paint script in layout.tsx sets `.dark` from the OS preference when

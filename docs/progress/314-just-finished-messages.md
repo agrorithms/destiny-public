@@ -3,8 +3,8 @@
 Parent: #311. Built on #313, whose branch is the base.
 
 ### Run state — #314
-Path full · UI yes · base feat/313-just-finished-refresh @ a585320 · models: defaults · pass: implement (in progress)
-Suite: not run · Mutation: not run
+Path full · UI yes · base feat/313-just-finished-refresh @ a585320 · models: defaults · pass: simplify (in progress)
+Suite: not run · Mutation: 100% overall (13/13) @ a7df2ef
 Decisions:
 - API approved: `GET /api/recent-finishes` gains `notice`: `null`, `'quiet'`, `'maintenance'` or `'unavailable'`, worked out on every request, outside the 15-second copy. A closed database answers 200 `{ finishes: [], notice: 'unavailable' }` instead of 503. Unexpected errors stay 500. Maintenance and unavailable are `no-store`.
 - Unavailable beats maintenance, which beats quiet.

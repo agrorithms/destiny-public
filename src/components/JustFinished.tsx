@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState, type ComponentProps, type FocusEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useState, type ComponentProps, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 import type { RecentFinishesAnswer, RecentFinishesNotice } from '@/app/api/recent-finishes/route';
 import { DIFFICULTY_LABELS } from '@/lib/bungie/difficulty';
 import { isMouse } from '@/lib/chart/pointer';
@@ -37,7 +37,7 @@ export default function JustFinished() {
     // With no rows there is nothing to hold still.
     if (latest !== shown.answer && !(held && listed.length > 0)) {
         // Rows that fill an empty panel aren't new to it.
-        const added = listed.length > 0 ? newFinishes(latest, listed) : [];
+        const added = listed.length > 0 ? newFinishes(latest, listed, ROWS) : [];
         setShown({ answer: latest, newIds: new Set(added.map((finish) => finish.instanceId)) });
     }
 
@@ -55,7 +55,7 @@ export default function JustFinished() {
 
     const { notice } = shown.answer;
     return (
-        <Panel {...handlers}>
+        <Panel aside={<Waiting latest={latest} listed={listed} />} {...handlers}>
             {/* Not a live region: it would be read out over whatever the visitor is doing. */}
             {notice && <p className="mb-3 text-sm ui-text-secondary">{MESSAGES[notice]}</p>}
             {listed.length > 0 && (
@@ -74,10 +74,27 @@ export default function JustFinished() {
     );
 }
 
-/** The finishes in `latest` that aren't in `listed`. */
-function newFinishes(latest: RecentFinishesAnswer | null, listed: RecentFinish[]): RecentFinish[] {
-    const before = new Set(listed.map((finish) => finish.instanceId));
-    return (latest?.finishes ?? []).filter((finish) => !before.has(finish.instanceId));
+/**
+ * How many finishes will appear once the panel is let go: nothing when it isn't held, since what is
+ * listed is then the latest. Counted once for ten rows and once for a phone's five, as CSS picks the width.
+ */
+function Waiting({ latest, listed }: { latest: RecentFinishesAnswer | null; listed: RecentFinish[] }) {
+    return [{ rows: PHONE_ROWS, className: 'sm:hidden' }, { rows: ROWS, className: 'max-sm:hidden' }].map(({ rows, className }) => {
+        const count = newFinishes(latest, listed, rows).length;
+        if (count === 0) return null;
+        return (
+            // Cut short rather than wrapped, so that it can never make the line taller.
+            <span key={rows} className={`min-w-0 truncate text-xs ui-text-muted ${className}`}>
+                {count === ROWS ? `${ROWS}+` : count} new {plural(count, 'finish', 'finishes')} waiting
+            </span>
+        );
+    });
+}
+
+/** The finishes in the first `rows` of `latest` that aren't in the first `rows` of `listed`. */
+function newFinishes(latest: RecentFinishesAnswer | null, listed: RecentFinish[], rows: number): RecentFinish[] {
+    const before = new Set(listed.slice(0, rows).map((finish) => finish.instanceId));
+    return (latest?.finishes ?? []).slice(0, rows).filter((finish) => !before.has(finish.instanceId));
 }
 
 /**
@@ -167,11 +184,15 @@ function useHold() {
     return { held: hovered || focused, handlers };
 }
 
-function Panel({ children, ...props }: ComponentProps<'section'>) {
+/** `aside` goes at the right-hand end of the heading's line, outside the heading and so the panel's name. */
+function Panel({ children, aside, ...props }: ComponentProps<'section'> & { aside?: ReactNode }) {
     const headingId = useId();
     return (
         <section aria-labelledby={headingId} {...props}>
-            <h2 id={headingId} className="text-xl font-bold mb-3 ui-text-primary">{HEADING}</h2>
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+                <h2 id={headingId} className="shrink-0 text-xl font-bold ui-text-primary">{HEADING}</h2>
+                {aside}
+            </div>
             {children}
         </section>
     );

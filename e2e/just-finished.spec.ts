@@ -457,10 +457,13 @@ function waiting(page: Page): Locator {
     return panel(page).getByText(/waiting/).filter({ visible: true });
 }
 
-/** Where the heading and every row on screen sit, in page pixels. */
+/** Where the heading and every row on screen start. Not their sizes: an age reaching "10m" can wrap its line. */
 async function positions(page: Page): Promise<object[]> {
     const things = [panel(page).getByRole('heading'), ...await rows(page).filter({ visible: true }).all()];
-    return Promise.all(things.map(boxOf));
+    return Promise.all(things.map(async (thing) => {
+        const { x, y } = await boxOf(thing);
+        return { x, y };
+    }));
 }
 
 test.describe('new finishes waiting while the panel is held', () => {

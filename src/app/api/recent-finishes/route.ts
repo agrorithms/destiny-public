@@ -4,13 +4,13 @@ import { getDb, isDatabaseMaintenanceError } from '@/lib/db';
 import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { withCache, withNoStore } from '@/lib/http/cache';
 
-/** Why nothing new may be showing, or null. The panel holds the wording. */
-export type RecentFinishesNotice = 'quiet' | 'maintenance' | 'unavailable' | null;
+/** Why nothing new may be showing. The panel holds the wording. */
+export type RecentFinishesNotice = 'quiet' | 'maintenance' | 'unavailable';
 
 export interface RecentFinishesAnswer {
     /** Empty when `notice` is 'unavailable', which says nothing about what has finished. */
     finishes: RecentFinish[];
-    notice: RecentFinishesNotice;
+    notice: RecentFinishesNotice | null;
 }
 
 // The homepage's Just Finished panel (#312). As in /api/live-stats, the in-process copy caps the
@@ -32,21 +32,17 @@ export async function GET() {
         const { finishes } = cached;
 
         if (getBungieMaintenanceStatus().active) {
-            return withNoStore(answer({ finishes, notice: 'maintenance' }));
+            return withNoStore(NextResponse.json<RecentFinishesAnswer>({ finishes, notice: 'maintenance' }));
         }
         const cutoff = Math.floor(now / 1000) - RECENT_FINISH_WINDOW_SECONDS;
         const quiet = !finishes.some((finish) => finish.endedAt >= cutoff);
-        return withCache(answer({ finishes, notice: quiet ? 'quiet' : null }), 15, 30);
+        return withCache(NextResponse.json<RecentFinishesAnswer>({ finishes, notice: quiet ? 'quiet' : null }), 15, 30);
     } catch (error) {
         if (isDatabaseMaintenanceError(error)) {
-            return withNoStore(answer({ finishes: [], notice: 'unavailable' }));
+            return withNoStore(NextResponse.json<RecentFinishesAnswer>({ finishes: [], notice: 'unavailable' }));
         }
 
         console.error('[ERROR] Recent finishes query failed:', error);
         return withNoStore(NextResponse.json({ error: 'Internal server error' }, { status: 500 }));
     }
-}
-
-function answer(body: RecentFinishesAnswer) {
-    return NextResponse.json(body);
 }

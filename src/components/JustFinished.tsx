@@ -8,7 +8,7 @@ import type { RecentFinish } from '@/lib/db/queries';
 import { formatRelativeTime, formatRunDuration, plural, raidReportRunUrl } from '@/lib/utils/helpers';
 
 const HEADING = 'Just Finished';
-const MESSAGES: Record<NonNullable<RecentFinishesNotice>, string> = {
+const MESSAGES: Record<RecentFinishesNotice, string> = {
     quiet: 'No finished raids found in the last 30 minutes.',
     maintenance: "Bungie's API is down for maintenance. Showing the latest finishes found.",
     unavailable: 'Recent finishes are unavailable right now',
@@ -37,8 +37,8 @@ export default function JustFinished() {
     // With no rows there is nothing to hold still.
     if (latest !== shown.answer && !(held && listed.length > 0)) {
         // Rows that fill an empty panel aren't new to it.
-        const added = listed.length > 0 ? newFinishes(latest, listed, ROWS) : [];
-        setShown({ answer: latest, newIds: new Set(added.map((finish) => finish.instanceId)) });
+        const added = listed.length > 0 ? newFinishIds(latest, listed, ROWS) : [];
+        setShown({ answer: latest, newIds: new Set(added) });
     }
 
     if (!shown.answer) {
@@ -80,7 +80,7 @@ export default function JustFinished() {
  */
 function Waiting({ latest, listed }: { latest: RecentFinishesAnswer | null; listed: RecentFinish[] }) {
     return [{ rows: PHONE_ROWS, className: 'sm:hidden' }, { rows: ROWS, className: 'max-sm:hidden' }].map(({ rows, className }) => {
-        const count = newFinishes(latest, listed, rows).length;
+        const count = newFinishIds(latest, listed, rows).length;
         if (count === 0) return null;
         return (
             // Cut short rather than wrapped, so that it can never make the line taller.
@@ -91,10 +91,11 @@ function Waiting({ latest, listed }: { latest: RecentFinishesAnswer | null; list
     });
 }
 
-/** The finishes in the first `rows` of `latest` that aren't in the first `rows` of `listed`. */
-function newFinishes(latest: RecentFinishesAnswer | null, listed: RecentFinish[], rows: number): RecentFinish[] {
-    const before = new Set(listed.slice(0, rows).map((finish) => finish.instanceId));
-    return (latest?.finishes ?? []).slice(0, rows).filter((finish) => !before.has(finish.instanceId));
+/** The ids of the finishes in the first `rows` of `latest` that aren't in the first `rows` of `listed`. */
+function newFinishIds(latest: RecentFinishesAnswer | null, listed: RecentFinish[], rows: number): string[] {
+    const firstIds = (finishes: RecentFinish[]) => finishes.slice(0, rows).map((finish) => finish.instanceId);
+    const before = new Set(firstIds(listed));
+    return firstIds(latest?.finishes ?? []).filter((id) => !before.has(id));
 }
 
 /**

@@ -3,7 +3,7 @@
 Parent: #311. Built on #313, whose branch is the base.
 
 ### Run state — #314
-Path full · UI yes · base feat/313-just-finished-refresh @ a585320 · models: defaults · pass: review (done), waiting at Findings
+Path full · UI yes · base feat/313-just-finished-refresh @ a585320 · models: defaults · pass: fix (in progress)
 Suite: pass @ d734e32 (e2e 308, visual:check 92) · Mutation: 100% overall (13/13) @ a7df2ef
 Decisions:
 - API approved: `GET /api/recent-finishes` gains `notice`: `null`, `'quiet'`, `'maintenance'` or `'unavailable'`, worked out on every request, outside the 15-second copy. A closed database answers 200 `{ finishes: [], notice: 'unavailable' }` instead of 503. Unexpected errors stay 500. Maintenance and unavailable are `no-store`.
@@ -13,15 +13,16 @@ Decisions:
 - `home-maintenance` becomes a lasting `visual:check` page.
 - Seams approved: route tests on real SQLite, the homepage Playwright spec.
 - Added by the owner, own commit: while the panel is held and new finishes wait, the right-hand end of the heading line says "3 new finishes waiting" ("10+" when all ten are new). Plain muted text, not a button, not a live region. Counts only rows visible at that width. Nothing in the panel moves when it appears or goes.
+- Findings: fix C1; keep the panel's maintenance message beside the site-wide banner; leave the age wrap below, no ticket.
 Open findings:
-- C1/O1 · `JustFinished.tsx` · a mouse already on the panel while it loads doesn't hold the rows, because the loading and loaded panels are now one element; key the loading panel, with a spec · open
+- C1/O1 · `JustFinished.tsx` · a mouse already on the panel while it loads doesn't hold the rows, because the loading and loaded panels are now one element; key the loading panel, with a spec · picked
 - S1 · `docs/cloudflare.md`, `route.ts` comments claim quiet is never cached · picked (polish)
 - S2 · `e2e/support/recent-finishes.ts` comment: the route keeps rows, not its answer · picked (polish)
 - S3 · `tests/helpers/db-quiesce.ts` comment: "503 path" · picked (polish)
 - S4 · `e2e/visual.spec.ts` comment, `docs/e2e-coverage.md` wrapping · picked (polish)
 Follow-up candidates:
-- In a narrow window a held row can still grow a line when its age reaches "10m" (from #313) · recommend leaving it
-Waiting on: fix C1? keep the panel's maintenance message beside the site-wide banner? leave the age wrap?
+- In a narrow window a held row can still grow a line when its age reaches "10m" (from #313) · declined by the owner
+Waiting on: nothing
 
 ## Files
 

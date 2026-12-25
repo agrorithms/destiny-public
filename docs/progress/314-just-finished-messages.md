@@ -3,7 +3,7 @@
 Parent: #311. Built on #313, whose branch is the base.
 
 ### Run state — #314
-Path full · UI yes · base feat/313-just-finished-refresh @ a585320 · models: defaults · pass: finish (waiting)
+Path full · UI yes · base feat/313-just-finished-refresh @ a585320 · models: defaults · pass: done
 Suite: pass @ 9554420 (e2e 309, visual:check 92) · Mutation: 100% overall (13/13) @ 60088bf
 Decisions:
 - API approved: `GET /api/recent-finishes` gains `notice`: `null`, `'quiet'`, `'maintenance'` or `'unavailable'`, worked out on every request, outside the 15-second copy. A closed database answers 200 `{ finishes: [], notice: 'unavailable' }` instead of 503. Unexpected errors stay 500. Maintenance and unavailable are `no-store`.
@@ -22,7 +22,7 @@ Open findings:
 - S4 · `e2e/visual.spec.ts` comment, `docs/e2e-coverage.md` wrapping · fixed in 9554420
 Follow-up candidates:
 - In a narrow window a held row can still grow a line when its age reaches "10m" (from #313) · declined by the owner
-Waiting on: the yes to push and open the PR into #313's branch
+Waiting on: nothing
 
 ## Files
 

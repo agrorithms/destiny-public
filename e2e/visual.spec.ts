@@ -37,10 +37,9 @@ const DYNAMIC_ROUTE_FIXTURES: Record<string, string> = {
     '/player/[membershipType]/[membershipId]': `/player/3/${LEADERBOARD_PLAYERS[0].membershipId}`,
 };
 
-const HOME_MAINTENANCE = 'home-maintenance';
-
 /**
- * Pages whose URL draws a different layout from the bare route, screenshotted as well.
+ * Pages screenshotted a second time as the bare route doesn't show them: by URL or, for
+ * `home-maintenance`, by the state the server is in.
  * The Raid Activity chart's 24-hour and 30-day presets (#195) put different ticks and
  * shades on the axis, and only a human looking at them can say whether 30 days of labels
  * reads well at 360px. The Full Clears scope (#204) draws a sparser line, different default
@@ -51,7 +50,7 @@ const HOME_MAINTENANCE = 'home-maintenance';
  * Just Finished panel's message say similar things, and only a human can say whether both should.
  */
 const EXTRA_ROUTES: Route[] = [
-    { slug: HOME_MAINTENANCE, path: '/' },
+    { slug: 'home-maintenance', path: '/', during: (page, run) => withMaintenancePause(() => withRecentFinishes(page, run)) },
     { slug: 'activity-24h', path: '/activity?range=24h' },
     { slug: 'activity-30d', path: '/activity?range=30d' },
     { slug: 'activity-full', path: '/activity?scope=full' },
@@ -66,6 +65,8 @@ interface Route {
     /** Folder- and filename-safe name: `home`, `active-sessions`, `player`. */
     slug: string;
     path: string;
+    /** Sets up what the page needs, calls `run` to open it, and puts everything back. */
+    during?: (page: Page, run: () => Promise<void>) => Promise<void>;
 }
 
 function allRoutes(): Route[] {
@@ -80,8 +81,9 @@ function allRoutes(): Route[] {
             url = DYNAMIC_ROUTE_FIXTURES[pattern];
             if (!url) throw new Error(`No fixture URL for ${pattern}; add one to DYNAMIC_ROUTE_FIXTURES.`);
         }
-        const slug = pattern === '/' ? 'home' : pattern.split('/').filter((s) => s && !s.startsWith('[')).join('-');
-        routes.push({ slug, path: url });
+        const isHome = pattern === '/';
+        const slug = isHome ? 'home' : pattern.split('/').filter((s) => s && !s.startsWith('[')).join('-');
+        routes.push({ slug, path: url, during: isHome ? withRecentFinishes : undefined });
     }
     return [...routes, ...EXTRA_ROUTES].sort((a, b) => a.slug.localeCompare(b.slug));
 }
@@ -145,9 +147,7 @@ for (const route of allRoutes()) {
         const theme = testInfo.project.use.colorScheme === 'dark' ? 'dark' : 'light';
 
         const open = () => gotoAndSettle(page, route.path);
-        if (route.slug === 'home') await withRecentFinishes(page, open);
-        else if (route.slug === HOME_MAINTENANCE) await withMaintenancePause(() => withRecentFinishes(page, open));
-        else await open();
+        await (route.during ? route.during(page, open) : open());
         await page.evaluate(() => document.fonts.ready);
 
         // The pre-paint script in layout.tsx sets `.dark` from the OS preference when

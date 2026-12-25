@@ -37,6 +37,10 @@ Commit 7: the maintenance screenshot
 Commit 8: docs
 - [x] `docs/e2e-coverage.md`, `docs/cloudflare.md`
 
+Simplify pass
+- [x] `src/app/api/recent-finishes/route.ts`, `src/components/JustFinished.tsx`
+- [x] `tests/routes/recent-finishes.test.ts`, `e2e/just-finished.spec.ts`, `e2e/visual.spec.ts` (no assertion changed)
+
 ## Red runs and bite proofs
 
 | Chunk | Red |

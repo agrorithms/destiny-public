@@ -62,6 +62,11 @@ async function expectMessage(page: Page, message: string | null): Promise<void> 
     }
 }
 
+/** Nothing in the panel is read out as it changes. */
+async function expectNoLiveRegion(page: Page): Promise<void> {
+    await expect(panel(page).locator('[aria-live], [role="status"], [role="alert"], [role="log"]')).toHaveCount(0);
+}
+
 /** Opens the homepage with the browser's clock `seconds` after the seeding, so ages are exact. */
 async function openHome(page: Page, seconds = 0): Promise<void> {
     await page.clock.setFixedTime((seededAt + seconds) * 1000);
@@ -137,11 +142,19 @@ test.describe('at phone width', () => {
 });
 
 test.describe('when the list cannot be loaded', () => {
-    for (const [failure, fail] of [
-        ['an error answer', (page: Page) => page.route('**/api/recent-finishes', (route) => route.fulfill({ status: 500, json: { error: 'x' } }))],
-        ['a lost request', (page: Page) => page.route('**/api/recent-finishes', (route) => route.abort())],
-        ['a closed database', null],
-    ] as const) {
+    type Visit = () => Promise<void>;
+    const failures: [string, (page: Page, visit: Visit) => Promise<void>][] = [
+        ['an error answer', async (page, visit) => {
+            await page.route('**/api/recent-finishes', (route) => route.fulfill({ status: 500, json: { error: 'x' } }));
+            await visit();
+        }],
+        ['a lost request', async (page, visit) => {
+            await page.route('**/api/recent-finishes', (route) => route.abort());
+            await visit();
+        }],
+        ['a closed database', (_page, visit) => withDbQuiesced(visit)],
+    ];
+    for (const [failure, during] of failures) {
         test(`${failure} leaves the unavailable message and the rest of the homepage working`, async ({ page }) => {
             const errors: Error[] = [];
             page.on('pageerror', (error) => errors.push(error));
@@ -149,7 +162,7 @@ test.describe('when the list cannot be loaded', () => {
             // runs after they are removed.
             await page.route('**/api/leaderboard*', (route) => route.abort());
 
-            const visit = async () => {
+            await during(page, async () => {
                 await page.goto('/');
                 await expectMessage(page, UNAVAILABLE);
                 await expect(rows(page)).toHaveCount(0);
@@ -158,13 +171,7 @@ test.describe('when the list cannot be loaded', () => {
                 await expect(main.getByRole('link', { name: /^Active Sessions/ })).toHaveAttribute('href', '/active-sessions');
                 await main.getByRole('link', { name: /^Leaderboard/ }).click();
                 await expect(page).toHaveURL(/\/leaderboard/);
-            };
-            if (fail) {
-                await fail(page);
-                await visit();
-            } else {
-                await withDbQuiesced(visit);
-            }
+            });
             expect(errors).toEqual([]);
         });
     }
@@ -228,6 +235,11 @@ function addFinish(feed: Feed, raidName: string, instanceId = '95099', index = 3
     feed.finishes = [...finishes.slice(0, index), { ...finishes[index], instanceId, raidName }, ...finishes.slice(index)].slice(0, 10);
 }
 
+/** Makes every finish in the list a new one. */
+function replaceAllFinishes(feed: Feed): void {
+    feed.finishes = feed.finishes.map((finish, i) => ({ ...finish, instanceId: `9508${i}` }));
+}
+
 async function setTabHidden(page: Page, hidden: boolean): Promise<void> {
     await page.evaluate((value) => {
         Object.defineProperty(document, 'hidden', { value, configurable: true });
@@ -259,7 +271,7 @@ test.describe('refreshing', () => {
             .toEqual(['0', '1', '2', null, '3', '4', '5', '6', '7', '8']);
         expect(await fades(page)).toEqual(NO_FADES.with(3, 'row-fade-in'));
         // Read out every 30 seconds otherwise.
-        await expect(panel(page).locator('[aria-live], [role="status"], [role="alert"], [role="log"]')).toHaveCount(0);
+        await expectNoLiveRegion(page);
 
         // It is only new once.
         await refresh(page);
@@ -496,12 +508,12 @@ test.describe('new finishes waiting while the panel is held', () => {
         expect(count.y).toBeGreaterThanOrEqual(heading.y);
         expect(count.y + count.height).toBeLessThanOrEqual(heading.y + heading.height);
         // Plain text: not read out, not something to press, and no part of the panel's name.
-        await expect(panel(page).locator('[aria-live], [role="status"], [role="alert"], [role="log"]')).toHaveCount(0);
+        await expectNoLiveRegion(page);
         await expect(panel(page).getByRole('link', { name: /waiting/ })).toHaveCount(0);
         await expect(panel(page).getByRole('button')).toHaveCount(0);
         await expect(page.getByRole('region', { name: 'Just Finished', exact: true })).toHaveCount(1);
 
-        feed.finishes = feed.finishes.map((finish, i) => ({ ...finish, instanceId: `9508${i}` }));
+        replaceAllFinishes(feed);
         await refresh(page);
         await expect(waiting(page)).toHaveText('10+ new finishes waiting');
         expect(await positions(page)).toEqual(before);
@@ -554,7 +566,7 @@ test.describe('new finishes waiting while the panel is held', () => {
             await expect(waiting(page)).toHaveText('1 new finish waiting');
             expect(await positions(page)).toEqual(before);
 
-            feed.finishes = feed.finishes.map((finish, i) => ({ ...finish, instanceId: `9508${i}` }));
+            replaceAllFinishes(feed);
             await refresh(page);
             await expect(waiting(page)).toHaveText('5 new finishes waiting');
             expect(await positions(page)).toEqual(before);

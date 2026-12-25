@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GET } from '@/app/api/recent-finishes/route';
+import { GET, type RecentFinishesAnswer } from '@/app/api/recent-finishes/route';
 import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
 import type { RecentFinish } from '@/lib/db/queries';
 import { PAUSE_FIXED_SECONDS, PAUSE_GRACE_SECONDS, resetMaintenanceState } from '../helpers/bungie-maintenance';
@@ -13,11 +13,13 @@ import { seedPlayer, seedRun, seedRunEndingAt, type SeedRunOptions } from '../he
  * are on it, in what order, what each row says, and which message goes above them (#314).
  *
  * The clock is faked (`Date` only) so both sides of the 30-minute line can be tested exactly, and
- * each test starts at least an hour after the last: the route keeps its answer for 15 seconds, so
+ * each test starts at least an hour after the last: the route keeps its rows for 15 seconds, so
  * a test on the same clock would be given the previous test's list.
  */
 
 const MINUTE = 60;
+/** Cache-Control when the shared cache may keep the answer. */
+const SHARED = 'public, max-age=0, s-maxage=15, stale-while-revalidate=30';
 /** The current time of the running test, Unix seconds. */
 let now = Math.floor(Date.now() / 1000);
 
@@ -245,10 +247,10 @@ describe('what a row says', () => {
 });
 
 describe('caching', () => {
-    it('keeps its answer for 15 seconds, and lets the shared cache do the same', async () => {
+    it('keeps its rows for 15 seconds, and lets the shared cache keep the answer as long', async () => {
         seedFinish('100', { endedAgo: 5 * MINUTE });
         const response = await GET();
-        expect(response.headers.get('Cache-Control')).toBe('public, max-age=0, s-maxage=15, stale-while-revalidate=30');
+        expect(response.headers.get('Cache-Control')).toBe(SHARED);
         expect((await response.json()).finishes).toMatchObject([{ instanceId: '100' }]);
 
         seedFinish('101', { endedAgo: MINUTE });
@@ -279,14 +281,12 @@ describe('caching', () => {
 });
 
 /** The route's answer without its rows' details. Every message comes on a 200: none is a server error. */
-async function answer(): Promise<{ notice: string | null; ids: string[]; cacheControl: string | null }> {
+async function answer(): Promise<{ notice: RecentFinishesAnswer['notice']; ids: string[]; cacheControl: string | null }> {
     const response = await GET();
     expect(response.status).toBe(200);
-    const { notice, finishes: rows } = await response.json() as { notice: string | null; finishes: RecentFinish[] };
+    const { notice, finishes: rows } = await response.json() as RecentFinishesAnswer;
     return { notice, ids: rows.map((row) => row.instanceId), cacheControl: response.headers.get('Cache-Control') };
 }
-
-const SHARED = 'public, max-age=0, s-maxage=15, stale-while-revalidate=30';
 
 describe('which message applies', () => {
     it('says quiet over older runs, and still lists them', async () => {

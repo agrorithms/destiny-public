@@ -20,9 +20,14 @@ Commit 1 (red): the refresh specs
 - [x] `e2e/just-finished.spec.ts`
 
 Commit 2: the panel
-- [ ] `src/components/JustFinished.tsx`, `src/app/globals.css`
+- [x] `src/components/JustFinished.tsx`, `src/app/globals.css`
 
 Commit 3: docs
-- [ ] `docs/e2e-coverage.md`
+- [x] `docs/e2e-coverage.md`
 
 ## Red runs and bite proofs
+
+- Red: 9 of 9 new specs failed at 6475c57 (the 8 others passed); 17 of 17 pass at 79027c9.
+- Six deliberate breaks in one build, each caught: `docs/e2e-coverage.md`.
+- Fade checked by eye, light and dark, from frames at 0, 250, 600 and 999 ms; it ran to the end by itself.
+- No `.ts` under `src/` changed, so there is nothing for `mutate:diff` to score.

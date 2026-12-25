@@ -48,7 +48,7 @@ Playwright flows:
 - The site-wide maintenance banner at phone width — during a Maintenance Pause the Bungie message, with `/active-sessions` showing its own maintenance message and no fireteams, and the fireteams listed again on the first fetch after it ends; during a Downtime Cleanup the Tracker's own message, with no mention of Bungie
 - The nav's player search — the Tracker asked 150 ms after the last keystroke and Bungie after 700 ms, on the page's own clock, a Tracked Player found by the start of their name whichever search answers first, only players matching the finished text listed in both response orders, rows that no longer match gone before either search answers, an exact match for earlier text not stopping the next from asking Bungie, the "More players on Bungie" line, "No players found" only once both searches have finished, one search failing with the other still usable and its error readable in the light theme, a code of five digits or more finding nobody without asking Bungie, Enter and the Search button opening only a clear match (never one from the previous list, nobody for a shared Base Name, `Name #1234` read as `Name#1234`), an Enter pressed early opening the player once found and cancelled by typing, Escape, an arrow key, clicking elsewhere or tabbing out, no automatic highlight and a highlight kept on its player as results arrive, the list closed after Escape until the down arrow or typing, the box cleared and no longer focused on opening a player, a scrolling list that is not a Tab stop, the combobox, option and status roles with the active descendant, the highlighted row scrolled into view, and the list at phone width with the longest names
 - The profile page's poll request — a raiding player's id and type posted to `profile-viewed` with no other field than the `poll`/`history` flags, the viewed player's history crawl queued in the same single request (and `poll:false` alone for a player with no raid and no session, `history:false` for an account-wide-private player, nothing at all for one with nothing stored), a private player found through a teammate also naming that teammate (polled, never crawled), a stored session with no live activity still asking, a 429 or a lost request leaving the card as it was, and a viewed raiding player with no row listed on `/active-sessions` after one poll cycle (run in the test process against the fixture Tracker)
-- The homepage's Just Finished panel — a row's raid, Difficulty (left out on Normal), Checkpoint badge, duration, kills and deaths with a member who left counted but not named, the age worked out on the browser's clock with an end time still to come reading "just now", names linking to profiles and the icon to raid.report with the row itself not clickable, five rows at phone width with 26-character names whole, and the panel left out with the rest of the homepage working when the list answers an error or the request is lost
+- The homepage's Just Finished panel — a row's raid, Difficulty (left out on Normal), Checkpoint badge, duration, kills and deaths with a member who left counted but not named, the age worked out on the browser's clock with an end time still to come reading "just now", names linking to profiles and the icon to raid.report with the row itself not clickable, five rows at phone width with 26-character names whole, the panel left out with the rest of the homepage working when the list answers an error or the request is lost, a refresh every 30 seconds bringing a new row in mid-list with the rows around it left alone, that row fading except under reduced motion and nothing fading on first load, the rows held while hovered or focused from the keyboard and catching up after, a tap or a clicked link not holding them, ages moving on between refreshes and while held, no requests while the tab is hidden and one at once on return, and the rows kept when a refresh fails
 
 Caveats:
 
@@ -3444,5 +3444,37 @@ the assertion they are about.
 ### What is still NOT covered
 
 - Which runs are listed, their order and who is named: `tests/routes/recent-finishes.test.ts`.
-- Refreshing (#313) and the messages (#314). Until then the list loads once per visit.
+- The messages (#314). Refreshing is in the next entry.
 - The edge cache, which needs the Cloudflare rule recorded as pending in `docs/cloudflare.md`.
+
+## 2026-12-24 — #313 the Just Finished panel keeps itself up to date
+
+`e2e/just-finished.spec.ts` — nine more specs. The request is stubbed, starting from the route's real
+answer: the server keeps an answer for 15 seconds, so a run seeded mid-spec would miss the next refresh. The
+page's clock is paused, and only the spec moves it on.
+
+**Red run.** All nine failed on a build whose list loads once per visit: seven waiting for a second request,
+one on the age, one on the return to the tab.
+
+**Bite proof.** The red run stopped before most of the assertions about holding and fading, so six
+deliberate breaks went into one build, with every assertion made soft, and were reverted:
+
+| Break | Specs that failed |
+| --- | --- |
+| a touch holds the rows and a mouse doesn't | the hold spec, on the hovered row; the tap spec |
+| clicked focus holds the rows and keyboard focus doesn't | the hold spec, on the focused rows; the click spec; the tap spec |
+| rows keyed by position | the new row, among elements that were already there |
+| the fade ignores reduced motion | the reduced-motion spec |
+| the list is a live region | the new-row spec's last check |
+| a hidden tab keeps polling | the hidden-tab spec, on all three request counts |
+
+The fade was looked at in frames taken at 0, 250, 600 and 999 ms, light and dark: the row's space opens at
+once and the row fades in where it belongs.
+
+### What is still NOT covered
+
+- A tab hidden by the browser itself: the spec sets `document.hidden` and sends the event.
+- Switching to another window with keyboard focus in the panel, which keeps the rows held. Playwright's
+  pages always count as focused.
+- A slow answer cancelled by the next request.
+- The messages (#314).

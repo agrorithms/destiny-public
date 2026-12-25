@@ -38,8 +38,8 @@ const DYNAMIC_ROUTE_FIXTURES: Record<string, string> = {
 };
 
 /**
- * Pages screenshotted a second time as the bare route doesn't show them: by URL or, for
- * `home-maintenance`, by the state the server is in.
+ * Pages screenshotted again in a state the bare route doesn't show, chosen by URL or, for
+ * `home-maintenance`, by the server's state.
  * The Raid Activity chart's 24-hour and 30-day presets (#195) put different ticks and
  * shades on the axis, and only a human looking at them can say whether 30 days of labels
  * reads well at 360px. The Full Clears scope (#204) draws a sparser line, different default

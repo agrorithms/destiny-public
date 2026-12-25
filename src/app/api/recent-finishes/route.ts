@@ -16,7 +16,8 @@ export interface RecentFinishesAnswer {
 // The homepage's Just Finished panel (#312). As in /api/live-stats, the in-process copy caps the
 // database cost per worker however many homepages are open; the shared cache only helps where a
 // Cloudflare rule covers this path (docs/cloudflare.md). The copy holds the rows alone: the notice is
-// worked out for every request, and an answer whose cause can end at any moment is cached nowhere.
+// worked out for every request. Maintenance and unavailable can end at any moment, so those answers are
+// cached nowhere; quiet is shared-cached like a normal answer.
 const CACHE_TTL_MS = 15_000;
 let cached: { finishes: RecentFinish[]; expiresAt: number } | null = null;
 

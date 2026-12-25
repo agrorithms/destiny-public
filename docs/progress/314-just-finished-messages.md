@@ -48,6 +48,13 @@ Simplify pass
 - [x] `src/app/api/recent-finishes/route.ts`, `src/components/JustFinished.tsx`
 - [x] `tests/routes/recent-finishes.test.ts`, `e2e/just-finished.spec.ts`, `e2e/visual.spec.ts` (no assertion changed)
 
+Review fixes
+- [x] C1: `e2e/just-finished.spec.ts` (red 2123f9f), `src/components/JustFinished.tsx` (585e488)
+- [x] S1: `docs/cloudflare.md`, `src/app/api/recent-finishes/route.ts` (comment)
+- [x] S2: `e2e/support/recent-finishes.ts` (comment)
+- [x] S3: `tests/helpers/db-quiesce.ts` (comment)
+- [x] S4: `e2e/visual.spec.ts` (comment), `docs/e2e-coverage.md`
+
 ## Red runs and bite proofs
 
 | Chunk | Red |
@@ -55,6 +62,7 @@ Simplify pass
 | Which message applies (route) | 10 of 10 new tests failed at 1d67393; the other 19 passed |
 | The panel's messages | 10 failed at c3e6009, on the missing message; the other 11 passed |
 | New finishes waiting | 3 of 3 failed at effe703 |
+| C1, a mouse already on the panel while it loads | 1 of 1 failed at 2123f9f, on the missing "1 new finish waiting"; passes with 585e488 |
 
 - Playwright: seven deliberate breaks in one build, each caught: `docs/e2e-coverage.md`.
 - Mutation (`mutate:diff -- a585320...HEAD --typecheck`) at a7df2ef: 100% overall, 13 killed, 0 survived,

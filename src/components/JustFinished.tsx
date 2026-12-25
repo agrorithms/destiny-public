@@ -43,7 +43,8 @@ export default function JustFinished() {
 
     if (!shown.answer) {
         return (
-            <Panel>
+            // Keyed so that the loaded panel is a new element: a mouse already on this one then enters it.
+            <Panel key="loading">
                 <div className="space-y-2">
                     {Array.from({ length: ROWS }, (_, i) => (
                         <div key={i} className={`h-16 ui-skeleton rounded animate-pulse ${phoneClass(i)}`} />

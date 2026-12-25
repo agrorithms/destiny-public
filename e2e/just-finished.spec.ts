@@ -222,10 +222,10 @@ async function refresh(page: Page): Promise<void> {
     await page.clock.runFor(1000);
 }
 
-/** Puts a new finish fourth in the list, pushing the last one out. */
-function addFinish(feed: Feed, raidName: string, instanceId = '95099'): void {
+/** Puts a new finish in the list, fourth unless told otherwise, pushing the last one out. */
+function addFinish(feed: Feed, raidName: string, instanceId = '95099', index = 3): void {
     const { finishes } = feed;
-    feed.finishes = [...finishes.slice(0, 3), { ...finishes[3], instanceId, raidName }, ...finishes.slice(3)].slice(0, 10);
+    feed.finishes = [...finishes.slice(0, index), { ...finishes[index], instanceId, raidName }, ...finishes.slice(index)].slice(0, 10);
 }
 
 async function setTabHidden(page: Page, hidden: boolean): Promise<void> {
@@ -448,6 +448,115 @@ test.describe('the message above the rows', () => {
             resetMaintenanceState();
             await refresh(page);
             await expectMessage(page, null);
+        });
+    });
+});
+
+/** How many finishes are waiting, as shown at this width. */
+function waiting(page: Page): Locator {
+    return panel(page).getByText(/waiting/).filter({ visible: true });
+}
+
+/** Where the heading and every row on screen sit, in page pixels. */
+async function positions(page: Page): Promise<object[]> {
+    const things = [panel(page).getByRole('heading'), ...await rows(page).filter({ visible: true }).all()];
+    return Promise.all(things.map(boxOf));
+}
+
+test.describe('new finishes waiting while the panel is held', () => {
+    test('are counted at the end of the heading line under the mouse, moving nothing, until it leaves', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        await rows(page).nth(0).hover();
+        const before = await positions(page);
+        await refresh(page);
+        await expect(waiting(page)).toHaveCount(0);
+
+        addFinish(feed, 'New Raid');
+        await refresh(page);
+        await expect(waiting(page)).toHaveText('1 new finish waiting');
+        expect(await positions(page)).toEqual(before);
+
+        addFinish(feed, 'New Raid', '95098');
+        addFinish(feed, 'New Raid', '95097');
+        // A message is held back too, and isn't a finish.
+        feed.notice = 'maintenance';
+        await refresh(page);
+        await expect(waiting(page)).toHaveText('3 new finishes waiting');
+        await expectMessage(page, null);
+        expect(await positions(page)).toEqual(before);
+
+        const count = await boxOf(waiting(page));
+        const heading = await boxOf(panel(page).getByRole('heading', { name: 'Just Finished', exact: true }));
+        const list = await boxOf(panel(page).getByRole('list', { name: 'Just Finished', exact: true }));
+        expect(count.x + count.width).toBeCloseTo(list.x + list.width, 0);
+        expect(count.y).toBeGreaterThanOrEqual(heading.y);
+        expect(count.y + count.height).toBeLessThanOrEqual(heading.y + heading.height);
+        // Plain text: not read out, not something to press, and no part of the panel's name.
+        await expect(panel(page).locator('[aria-live], [role="status"], [role="alert"], [role="log"]')).toHaveCount(0);
+        await expect(panel(page).getByRole('link', { name: /waiting/ })).toHaveCount(0);
+        await expect(panel(page).getByRole('button')).toHaveCount(0);
+        await expect(page.getByRole('region', { name: 'Just Finished', exact: true })).toHaveCount(1);
+
+        feed.finishes = feed.finishes.map((finish, i) => ({ ...finish, instanceId: `9508${i}` }));
+        await refresh(page);
+        await expect(waiting(page)).toHaveText('10+ new finishes waiting');
+        expect(await positions(page)).toEqual(before);
+
+        await page.mouse.move(0, 0);
+        await expect(waiting(page)).toHaveCount(0);
+        await expectMessage(page, MAINTENANCE);
+        await expect(rows(page).filter({ hasText: 'New Raid' })).toHaveCount(3);
+
+        // Nothing is waiting when nothing is held.
+        addFinish(feed, 'Another Raid');
+        await refresh(page);
+        await expect(rows(page).nth(3)).toContainText('Another Raid');
+        await expect(waiting(page)).toHaveCount(0);
+    });
+
+    test('are counted while keyboard focus is inside, moving nothing, until it leaves', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        await rows(page).nth(0).getByRole('link').first().focus();
+        await page.keyboard.press('Tab');
+        const before = await positions(page);
+        await expect(waiting(page)).toHaveCount(0);
+
+        addFinish(feed, 'New Raid');
+        await refresh(page);
+        await expect(waiting(page)).toHaveText('1 new finish waiting');
+        expect(await positions(page)).toEqual(before);
+
+        await page.getByRole('main').getByRole('link', { name: /^Leaderboard/ }).focus();
+        await expect(waiting(page)).toHaveCount(0);
+        await expect(rows(page).nth(3)).toContainText('New Raid');
+    });
+
+    test.describe('in a narrow window', () => {
+        test.use({ viewport: { width: 360, height: 780 } });
+
+        test('are counted only if they would be among the five rows shown', async ({ page, request }) => {
+            const feed = await stubFeed(page, request);
+            await openPaused(page);
+            await rows(page).nth(0).hover();
+            const before = await positions(page);
+
+            addFinish(feed, 'Sixth', '95099', 5);
+            await refresh(page);
+            await expect(waiting(page)).toHaveCount(0);
+
+            addFinish(feed, 'Fifth', '95098', 4);
+            await refresh(page);
+            await expect(waiting(page)).toHaveText('1 new finish waiting');
+            expect(await positions(page)).toEqual(before);
+
+            feed.finishes = feed.finishes.map((finish, i) => ({ ...finish, instanceId: `9508${i}` }));
+            await refresh(page);
+            await expect(waiting(page)).toHaveText('5 new finishes waiting');
+            expect(await positions(page)).toEqual(before);
+            await expectNoElementOverflow(waiting(page), 'the waiting count');
+            await expectNoOverflow(page);
         });
     });
 });

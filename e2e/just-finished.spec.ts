@@ -1,15 +1,18 @@
-import type { Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import type { RecentFinish } from '../src/lib/db/queries';
+import { pauseClock } from './support/clock';
 import { RECENT_FINISHES, RECENT_FINISH_STATS, recentFinisher, removeRecentFinishes } from './support/seed-world';
 import { seedListedRecentFinishes } from './support/recent-finishes';
 import { expect, test } from './support/test-fixtures';
 import { expectNoElementOverflow, expectNoOverflow } from './support/viewport';
 
 /**
- * The homepage's Just Finished panel (#312): what a row shows, where its links go, five rows on a
- * phone, and a homepage that still works when the list can't be loaded.
+ * The homepage's Just Finished panel (#312, #313): what a row shows, where its links go, five rows on
+ * a phone, a homepage that still works when the list can't be loaded, and a list that refreshes itself
+ * but holds still while it is being used.
  *
  * Which runs are listed, in what order, and who is named are tests/routes/recent-finishes.test.ts's.
- * The list loads once per visit here; refreshing is #313's and the messages #314's.
+ * The messages are #314's.
  *
  * Fixture namespace `95`: ten finishes, removed again afterwards, because finished runs count on the
  * leaderboards that later specs read.
@@ -133,4 +136,230 @@ test.describe('when the list cannot be loaded', () => {
             expect(errors).toEqual([]);
         });
     }
+});
+
+/** What `/api/recent-finishes` answers from now on, null for an error, and how often it was asked. */
+interface Feed {
+    finishes: RecentFinish[] | null;
+    requests: number;
+}
+
+/**
+ * Stands in for the route, starting with its real answer. The server keeps an answer for 15 seconds,
+ * so a run seeded mid-spec would not be listed by the next refresh.
+ */
+async function stubFeed(page: Page, request: APIRequestContext): Promise<Feed> {
+    const { finishes } = await (await request.get('/api/recent-finishes')).json() as { finishes: RecentFinish[] };
+    const feed: Feed = { finishes, requests: 0 };
+    await page.route('**/api/recent-finishes', (route) => {
+        feed.requests++;
+        return route.fulfill(feed.finishes ? { json: { finishes: feed.finishes } } : { status: 500, json: { error: 'x' } });
+    });
+    return feed;
+}
+
+/** Opens the homepage with its clock paused just after the seeding, so only the spec moves time on. */
+async function openPaused(page: Page): Promise<void> {
+    await page.clock.install({ time: seededAt * 1000 });
+    await page.goto('/');
+    await pauseClock(page);
+}
+
+/** Moves the clock past the next refresh, and on a little, so an answer that is going to show has. */
+async function refresh(page: Page): Promise<void> {
+    const answered = page.waitForResponse('**/api/recent-finishes');
+    await page.clock.runFor(30_000);
+    await (await answered).finished();
+    await page.clock.runFor(1000);
+}
+
+/** Puts a new finish fourth in the list, pushing the last one out. */
+function addFinish(feed: Feed, raidName: string, instanceId = '95099'): void {
+    const finishes = feed.finishes ?? [];
+    feed.finishes = [...finishes.slice(0, 3), { ...finishes[3], instanceId, raidName }, ...finishes.slice(3)].slice(0, 10);
+}
+
+async function setTabHidden(page: Page, hidden: boolean): Promise<void> {
+    await page.evaluate((value) => {
+        Object.defineProperty(document, 'hidden', { value, configurable: true });
+        Object.defineProperty(document, 'visibilityState', { value: value ? 'hidden' : 'visible', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+}
+
+/** The CSS animation on each row, top to bottom: `none` for a row that doesn't fade. */
+function fades(page: Page): Promise<string[]> {
+    return rows(page).evaluateAll((items) => items.map((item) => getComputedStyle(item).animationName));
+}
+
+const NO_FADES = Array<string>(10).fill('none');
+
+test.describe('refreshing', () => {
+    test('a new row fades in where it belongs, and the rows around it are left alone', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        await expect(rows(page)).toHaveCount(10);
+        expect(await fades(page)).toEqual(NO_FADES);
+        await rows(page).evaluateAll((items) => items.forEach((item, i) => item.setAttribute('data-was', String(i))));
+
+        addFinish(feed, 'New Raid');
+        await refresh(page);
+        await expect(rows(page).nth(3)).toContainText('New Raid');
+        // The same elements as before, moved down one, with a new one among them.
+        expect(await rows(page).evaluateAll((items) => items.map((item) => item.getAttribute('data-was'))))
+            .toEqual(['0', '1', '2', null, '3', '4', '5', '6', '7', '8']);
+        expect(await fades(page)).toEqual(NO_FADES.with(3, 'row-fade-in'));
+        // Read out every 30 seconds otherwise.
+        await expect(panel(page).locator('[aria-live], [role="status"], [role="alert"], [role="log"]')).toHaveCount(0);
+
+        // It is only new once.
+        await refresh(page);
+        expect(await fades(page)).toEqual(NO_FADES);
+    });
+
+    test('nothing fades for a visitor who prefers reduced motion', async ({ page, request }) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        await expect(rows(page)).toHaveCount(10);
+
+        addFinish(feed, 'New Raid');
+        await refresh(page);
+        await expect(rows(page).nth(3)).toContainText('New Raid');
+        expect(await fades(page)).toEqual(NO_FADES);
+    });
+
+    test('the rows hold still under the mouse or keyboard focus, and catch up once neither is there', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        await expect(rows(page)).toHaveCount(10);
+        const elsewhere = page.getByRole('main').getByRole('link', { name: /^Leaderboard/ });
+
+        await rows(page).nth(0).hover();
+        addFinish(feed, 'Found while hovered');
+        await refresh(page);
+        await expect(panel(page)).not.toContainText('Found while hovered');
+        await page.mouse.move(0, 0);
+        await expect(rows(page).nth(3)).toContainText('Found while hovered');
+
+        // Tab moves the focus from one link to the next, which mustn't let go of the rows.
+        await rows(page).nth(0).getByRole('link').first().focus();
+        await page.keyboard.press('Tab');
+        await expect(rows(page).nth(0).getByRole('link').nth(1)).toBeFocused();
+        addFinish(feed, 'Found while focused', '95098');
+        await refresh(page);
+        await expect(panel(page)).not.toContainText('Found while focused');
+
+        // The mouse coming and going doesn't let go of them either, nor focus leaving under the mouse.
+        await rows(page).nth(0).hover();
+        await page.mouse.move(0, 0);
+        await expect(panel(page)).not.toContainText('Found while focused');
+        await rows(page).nth(0).hover();
+        await elsewhere.focus();
+        await expect(panel(page)).not.toContainText('Found while focused');
+        await page.mouse.move(0, 0);
+        await expect(rows(page).nth(3)).toContainText('Found while focused');
+    });
+
+    test('a click that leaves focus on the raid.report icon doesn\'t hold the rows', async ({ page, request, context }) => {
+        await context.route('https://raid.report/**', (route) => route.fulfill({ body: 'raid.report' }));
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        const icon = rows(page).nth(0).getByRole('link', { name: /raid\.report/ });
+        const opened = page.waitForEvent('popup');
+        await icon.click();
+        await (await opened).close();
+        await expect(icon).toBeFocused();
+        await page.mouse.move(0, 0);
+
+        addFinish(feed, 'New Raid');
+        await refresh(page);
+        await expect(rows(page).nth(3)).toContainText('New Raid');
+    });
+
+    test('ages stay right between refreshes and while the rows are held', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        feed.finishes![0].endedAt = seededAt - 285;
+        await openPaused(page);
+        await expect(rows(page).nth(0)).toContainText('ended 4m ago');
+        await page.clock.runFor(20_000);
+        await expect(rows(page).nth(0)).toContainText('ended 5m ago');
+        expect(feed.requests).toBe(1);
+
+        await rows(page).nth(0).hover();
+        await page.clock.runFor(60_000);
+        await expect(rows(page).nth(0)).toContainText('ended 6m ago');
+    });
+
+    test('a hidden tab asks for nothing, and coming back brings the list and its ages up to date at once', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        await expect(rows(page).nth(0)).toContainText('ended 4m ago');
+
+        await setTabHidden(page, true);
+        addFinish(feed, 'New Raid');
+        await page.clock.runFor(120_000);
+        expect(feed.requests).toBe(1);
+
+        // The clock is stopped, so only the return itself can have done this.
+        await setTabHidden(page, false);
+        await expect(rows(page).nth(3)).toContainText('New Raid');
+        await expect(rows(page).nth(0)).toContainText('ended 6m ago');
+        expect(feed.requests).toBe(2);
+
+        await refresh(page);
+        expect(feed.requests).toBe(3);
+    });
+
+    test('a failed refresh keeps the rows, and the next one that works updates them', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        const listed = feed.finishes;
+        await openPaused(page);
+        await expect(rows(page)).toHaveCount(10);
+
+        feed.finishes = null;
+        await refresh(page);
+        expect(feed.requests).toBe(2);
+        await expect(rows(page)).toHaveCount(10);
+
+        feed.finishes = listed;
+        addFinish(feed, 'New Raid');
+        await refresh(page);
+        await expect(rows(page).nth(3)).toContainText('New Raid');
+    });
+
+    test('a first load that failed is made good by the next refresh, with no fade', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        const listed = feed.finishes;
+        feed.finishes = null;
+        await openPaused(page);
+        await expect(page.getByText('Just Finished')).toHaveCount(0);
+
+        feed.finishes = listed;
+        await refresh(page);
+        await expect(rows(page)).toHaveCount(10);
+        expect(await fades(page)).toEqual(NO_FADES);
+    });
+});
+
+test.describe('on a touchscreen', () => {
+    test.use({ hasTouch: true });
+
+    test('a tap doesn\'t hold the rows, on a row or on the raid.report icon', async ({ page, request, context }) => {
+        await context.route('https://raid.report/**', (route) => route.fulfill({ body: 'raid.report' }));
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+
+        await rows(page).nth(0).getByText('Vault of Glass', { exact: true }).tap();
+        addFinish(feed, 'Found after a tap');
+        await refresh(page);
+        await expect(rows(page).nth(3)).toContainText('Found after a tap');
+
+        const opened = page.waitForEvent('popup');
+        await rows(page).nth(0).getByRole('link', { name: /raid\.report/ }).tap();
+        await (await opened).close();
+        addFinish(feed, 'Found after the icon', '95098');
+        await refresh(page);
+        await expect(rows(page).nth(3)).toContainText('Found after the icon');
+    });
 });

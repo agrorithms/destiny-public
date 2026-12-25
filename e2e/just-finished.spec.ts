@@ -214,6 +214,17 @@ async function stubFeed(page: Page, request: APIRequestContext): Promise<Feed> {
     return feed;
 }
 
+/** Keeps the panel loading: the stub's first answer waits until the returned function is called. */
+async function holdFirstAnswer(page: Page): Promise<() => void> {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/recent-finishes', async (route) => {
+        await released;
+        await route.fallback();
+    }, { times: 1 });
+    return release;
+}
+
 /** Opens the homepage with its clock paused just after the seeding, so only the spec moves time on. */
 async function openPaused(page: Page): Promise<void> {
     await page.clock.install({ time: seededAt * 1000 });
@@ -544,6 +555,27 @@ test.describe('new finishes waiting while the panel is held', () => {
         expect(await positions(page)).toEqual(before);
 
         await page.getByRole('main').getByRole('link', { name: /^Leaderboard/ }).focus();
+        await expect(waiting(page)).toHaveCount(0);
+        await expect(rows(page).nth(3)).toContainText('New Raid');
+    });
+
+    test('are counted for a mouse that was already on the panel while it loaded', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        const release = await holdFirstAnswer(page);
+        await openPaused(page);
+        await panel(page).getByRole('heading').hover();
+        await expect(rows(page)).toHaveCount(0);
+        release();
+        await expect(rows(page)).toHaveCount(10);
+        // Still inside the panel, so the mouse never enters it from outside.
+        await rows(page).nth(0).hover();
+
+        addFinish(feed, 'New Raid');
+        await refresh(page);
+        await expect(waiting(page)).toHaveText('1 new finish waiting');
+        await expect(rows(page).filter({ hasText: 'New Raid' })).toHaveCount(0);
+
+        await page.mouse.move(0, 0);
         await expect(waiting(page)).toHaveCount(0);
         await expect(rows(page).nth(3)).toContainText('New Raid');
     });

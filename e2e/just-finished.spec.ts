@@ -1,18 +1,21 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import type { RecentFinish } from '../src/lib/db/queries';
+import type { RecentFinishesAnswer } from '../src/app/api/recent-finishes/route';
+import { recordBungieMaintenancePause } from '../src/lib/bungie/maintenance';
+import { resetMaintenanceState } from '../tests/helpers/bungie-maintenance';
+import { withDbQuiesced } from '../tests/helpers/db-quiesce';
 import { pauseClock } from './support/clock';
 import { RECENT_FINISHES, RECENT_FINISH_STATS, recentFinisher, removeRecentFinishes } from './support/seed-world';
 import { seedListedRecentFinishes } from './support/recent-finishes';
 import { expect, test } from './support/test-fixtures';
-import { expectNoElementOverflow, expectNoOverflow } from './support/viewport';
+import { boxOf, expectNoElementOverflow, expectNoOverflow } from './support/viewport';
 
 /**
- * The homepage's Just Finished panel (#312, #313): what a row shows, where its links go, five rows on
- * a phone, a homepage that still works when the list can't be loaded, and a list that refreshes itself
- * but holds still while it is being used.
+ * The homepage's Just Finished panel (#312, #313, #314): what a row shows, where its links go, five rows
+ * on a phone, a homepage that still works when the list can't be loaded, a list that refreshes itself but
+ * holds still while it is being used, and the message above it that says why nothing new is showing.
  *
- * Which runs are listed, in what order, and who is named are tests/routes/recent-finishes.test.ts's.
- * The messages are #314's.
+ * Which runs are listed, in what order, who is named, and which message applies are
+ * tests/routes/recent-finishes.test.ts's.
  *
  * Fixture namespace `95`: ten finishes, removed again afterwards, because finished runs count on the
  * leaderboards that later specs read.
@@ -23,9 +26,18 @@ test.beforeAll(async ({ request }) => {
     seededAt = await seedListedRecentFinishes(request);
 });
 
+// Every later spec reads the same state file, so a failed test must not leave the site paused.
+test.afterEach(() => {
+    resetMaintenanceState();
+});
+
 test.afterAll(() => {
     removeRecentFinishes();
 });
+
+const QUIET = 'No finished raids found in the last 30 minutes.';
+const MAINTENANCE = "Bungie's API is down for maintenance. Showing the latest finishes found.";
+const UNAVAILABLE = 'Recent finishes are unavailable right now';
 
 function panel(page: Page): Locator {
     return page.getByRole('region', { name: 'Just Finished' });
@@ -34,6 +46,25 @@ function panel(page: Page): Locator {
 /** The panel's rows. A finisher's list item sits inside one, so only the outer list's own count. */
 function rows(page: Page): Locator {
     return panel(page).getByRole('list', { name: 'Just Finished' }).locator('> li');
+}
+
+/** Exactly this message and no other, between the heading and the rows. Null for none. */
+async function expectMessage(page: Page, message: string | null): Promise<void> {
+    for (const text of [QUIET, MAINTENANCE, UNAVAILABLE]) {
+        await expect(panel(page).getByText(text, { exact: true })).toHaveCount(text === message ? 1 : 0);
+    }
+    if (message === null) return;
+    const box = await boxOf(panel(page).getByText(message, { exact: true }));
+    const heading = await boxOf(panel(page).getByRole('heading', { name: 'Just Finished' }));
+    expect(box.y).toBeGreaterThanOrEqual(heading.y + heading.height);
+    if (await rows(page).count() > 0) {
+        expect(box.y + box.height).toBeLessThanOrEqual((await boxOf(rows(page).nth(0))).y);
+    }
+}
+
+/** Nothing in the panel is read out as it changes. */
+async function expectNoLiveRegion(page: Page): Promise<void> {
+    await expect(panel(page).locator('[aria-live], [role="status"], [role="alert"], [role="log"]')).toHaveCount(0);
 }
 
 /** Opens the homepage with the browser's clock `seconds` after the seeding, so ages are exact. */
@@ -110,52 +141,88 @@ test.describe('at phone width', () => {
     });
 });
 
-// Until #314 gives it a message, a panel with nothing to show is left out.
 test.describe('when the list cannot be loaded', () => {
-    for (const [failure, fail] of [
-        ['an error answer', (page: Page) => page.route('**/api/recent-finishes', (route) => route.fulfill({ status: 500, json: { error: 'x' } }))],
-        ['a lost request', (page: Page) => page.route('**/api/recent-finishes', (route) => route.abort())],
-    ] as const) {
-        test(`${failure} leaves the panel out and the rest of the homepage working`, async ({ page }) => {
+    type Visit = () => Promise<void>;
+    const failures: [string, (page: Page, visit: Visit) => Promise<void>][] = [
+        ['an error answer', async (page, visit) => {
+            await page.route('**/api/recent-finishes', (route) => route.fulfill({ status: 500, json: { error: 'x' } }));
+            await visit();
+        }],
+        ['a lost request', async (page, visit) => {
+            await page.route('**/api/recent-finishes', (route) => route.abort());
+            await visit();
+        }],
+        ['a closed database', (_page, visit) => withDbQuiesced(visit)],
+    ];
+    for (const [failure, during] of failures) {
+        test(`${failure} leaves the unavailable message and the rest of the homepage working`, async ({ page }) => {
             const errors: Error[] = [];
             page.on('pageerror', (error) => errors.push(error));
-            await fail(page);
             // The server keeps a board it has answered, and one asked for now would hold this file's
             // runs after they are removed.
             await page.route('**/api/leaderboard*', (route) => route.abort());
-            const asked = page.waitForRequest('**/api/recent-finishes');
-            await page.goto('/');
-            await asked;
 
-            await expect(page.getByText('Just Finished')).toHaveCount(0);
-            await expect(page.getByRole('heading', { name: 'Destiny Farm Finder' })).toBeVisible();
-            const main = page.getByRole('main');
-            await expect(main.getByRole('link', { name: /^Active Sessions/ })).toHaveAttribute('href', '/active-sessions');
-            await main.getByRole('link', { name: /^Leaderboard/ }).click();
-            await expect(page).toHaveURL(/\/leaderboard/);
+            await during(page, async () => {
+                await page.goto('/');
+                await expectMessage(page, UNAVAILABLE);
+                await expect(rows(page)).toHaveCount(0);
+                await expect(page.getByRole('heading', { name: 'Destiny Farm Finder' })).toBeVisible();
+                const main = page.getByRole('main');
+                await expect(main.getByRole('link', { name: /^Active Sessions/ })).toHaveAttribute('href', '/active-sessions');
+                await main.getByRole('link', { name: /^Leaderboard/ }).click();
+                await expect(page).toHaveURL(/\/leaderboard/);
+            });
             expect(errors).toEqual([]);
         });
     }
+
+    test('rows already on screen stay under the message when the database closes, until it opens again', async ({ page }) => {
+        await openPaused(page);
+        await expect(rows(page)).toHaveCount(10);
+        await expectMessage(page, null);
+
+        await withDbQuiesced(async () => {
+            await refresh(page);
+            await expectMessage(page, UNAVAILABLE);
+            await expect(rows(page)).toHaveCount(10);
+        });
+
+        await refresh(page);
+        await expectMessage(page, null);
+        await expect(rows(page)).toHaveCount(10);
+    });
 });
 
-/** What `/api/recent-finishes` answers from now on, null for an error, and how often it was asked. */
-interface Feed {
-    finishes: RecentFinish[] | null;
+/** What `/api/recent-finishes` answers from now on, or an error when `fails`, and how often it was asked. */
+interface Feed extends RecentFinishesAnswer {
+    fails: boolean;
     requests: number;
 }
 
 /**
- * Stands in for the route, starting with its real answer. The server keeps an answer for 15 seconds,
+ * Stands in for the route, starting with its real answer. The server keeps its rows for 15 seconds,
  * so a run seeded mid-spec would not be listed by the next refresh.
  */
 async function stubFeed(page: Page, request: APIRequestContext): Promise<Feed> {
-    const { finishes } = await (await request.get('/api/recent-finishes')).json() as { finishes: RecentFinish[] };
-    const feed: Feed = { finishes, requests: 0 };
+    const answer = await (await request.get('/api/recent-finishes')).json() as RecentFinishesAnswer;
+    const feed: Feed = { ...answer, fails: false, requests: 0 };
     await page.route('**/api/recent-finishes', (route) => {
         feed.requests++;
-        return route.fulfill(feed.finishes ? { json: { finishes: feed.finishes } } : { status: 500, json: { error: 'x' } });
+        const { finishes, notice } = feed;
+        return route.fulfill(feed.fails ? { status: 500, json: { error: 'x' } } : { json: { finishes, notice } });
     });
     return feed;
+}
+
+/** Keeps the panel loading: the stub's first answer waits until the returned function is called. */
+async function holdFirstAnswer(page: Page): Promise<() => void> {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/recent-finishes', async (route) => {
+        await released;
+        await route.fallback();
+    }, { times: 1 });
+    return release;
 }
 
 /** Opens the homepage with its clock paused just after the seeding, so only the spec moves time on. */
@@ -173,10 +240,15 @@ async function refresh(page: Page): Promise<void> {
     await page.clock.runFor(1000);
 }
 
-/** Puts a new finish fourth in the list, pushing the last one out. */
-function addFinish(feed: Feed, raidName: string, instanceId = '95099'): void {
-    const finishes = feed.finishes ?? [];
-    feed.finishes = [...finishes.slice(0, 3), { ...finishes[3], instanceId, raidName }, ...finishes.slice(3)].slice(0, 10);
+/** Puts a new finish in the list, fourth unless told otherwise, pushing the last one out. */
+function addFinish(feed: Feed, raidName: string, instanceId = '95099', index = 3): void {
+    const { finishes } = feed;
+    feed.finishes = [...finishes.slice(0, index), { ...finishes[index], instanceId, raidName }, ...finishes.slice(index)].slice(0, 10);
+}
+
+/** Makes every finish in the list a new one. */
+function replaceAllFinishes(feed: Feed): void {
+    feed.finishes = feed.finishes.map((finish, i) => ({ ...finish, instanceId: `9508${i}` }));
 }
 
 async function setTabHidden(page: Page, hidden: boolean): Promise<void> {
@@ -210,7 +282,7 @@ test.describe('refreshing', () => {
             .toEqual(['0', '1', '2', null, '3', '4', '5', '6', '7', '8']);
         expect(await fades(page)).toEqual(NO_FADES.with(3, 'row-fade-in'));
         // Read out every 30 seconds otherwise.
-        await expect(panel(page).locator('[aria-live], [role="status"], [role="alert"], [role="log"]')).toHaveCount(0);
+        await expectNoLiveRegion(page);
 
         // It is only new once.
         await refresh(page);
@@ -279,7 +351,7 @@ test.describe('refreshing', () => {
 
     test('ages stay right between refreshes and while the rows are held', async ({ page, request }) => {
         const feed = await stubFeed(page, request);
-        feed.finishes![0].endedAt = seededAt - 285;
+        feed.finishes[0].endedAt = seededAt - 285;
         await openPaused(page);
         await expect(rows(page).nth(0)).toContainText('ended 4m ago');
         await page.clock.runFor(20_000);
@@ -311,34 +383,228 @@ test.describe('refreshing', () => {
         expect(feed.requests).toBe(3);
     });
 
-    test('a failed refresh keeps the rows, and the next one that works updates them', async ({ page, request }) => {
+    test('a failed refresh keeps the rows under a message, and the next one that works updates them', async ({ page, request }) => {
         const feed = await stubFeed(page, request);
-        const listed = feed.finishes;
         await openPaused(page);
         await expect(rows(page)).toHaveCount(10);
 
-        feed.finishes = null;
+        feed.fails = true;
         await refresh(page);
         expect(feed.requests).toBe(2);
+        await expectMessage(page, UNAVAILABLE);
         await expect(rows(page)).toHaveCount(10);
 
-        feed.finishes = listed;
+        feed.fails = false;
         addFinish(feed, 'New Raid');
         await refresh(page);
         await expect(rows(page).nth(3)).toContainText('New Raid');
+        await expectMessage(page, null);
     });
 
-    test('a first load that failed is made good by the next refresh, with no fade', async ({ page, request }) => {
+    test('a first load that failed is made good by the next refresh, even under the mouse, with no fade', async ({ page, request }) => {
         const feed = await stubFeed(page, request);
-        const listed = feed.finishes;
-        feed.finishes = null;
+        feed.fails = true;
         await openPaused(page);
-        await expect(page.getByText('Just Finished')).toHaveCount(0);
+        await expectMessage(page, UNAVAILABLE);
+        // With no rows there is nothing to hold still.
+        await panel(page).getByText(UNAVAILABLE).hover();
 
-        feed.finishes = listed;
+        feed.fails = false;
         await refresh(page);
         await expect(rows(page)).toHaveCount(10);
+        await expectMessage(page, null);
         expect(await fades(page)).toEqual(NO_FADES);
+    });
+});
+
+test.describe('the message above the rows', () => {
+    // The server's side of quiet is the route test's: here the static world would have to be 30 minutes old.
+    test('says when nothing recent was found, over the rows, and goes when something is', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        feed.notice = 'quiet';
+        await openPaused(page);
+        await expect(rows(page)).toHaveCount(10);
+        await expectMessage(page, QUIET);
+
+        feed.notice = null;
+        await refresh(page);
+        await expectMessage(page, null);
+        await expect(rows(page)).toHaveCount(10);
+    });
+
+    test('says so when there is nothing to list at all', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        Object.assign(feed, { finishes: [], notice: 'quiet' });
+        await openPaused(page);
+        await expectMessage(page, QUIET);
+        await expect(rows(page)).toHaveCount(0);
+    });
+
+    test('waits with the rows while the panel is held', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        await rows(page).nth(0).hover();
+
+        feed.notice = 'maintenance';
+        await refresh(page);
+        await expectMessage(page, null);
+        feed.fails = true;
+        await refresh(page);
+        await expectMessage(page, null);
+
+        await page.mouse.move(0, 0);
+        await expectMessage(page, UNAVAILABLE);
+        await expect(rows(page)).toHaveCount(10);
+    });
+
+    test.describe('at phone width', () => {
+        test.use({ viewport: { width: 360, height: 780 } });
+
+        test('says when Bungie is down, over the latest finishes and below the site-wide banner', async ({ page }) => {
+            recordBungieMaintenancePause('e2e');
+            await openPaused(page);
+            await expectMessage(page, MAINTENANCE);
+            await expect(rows(page).filter({ visible: true })).toHaveCount(5);
+            await expect(page.getByText("Bungie's API is down for maintenance. No new data is being recorded until it's back.", { exact: true })).toBeVisible();
+            await expectNoOverflow(page);
+
+            resetMaintenanceState();
+            await refresh(page);
+            await expectMessage(page, null);
+        });
+    });
+});
+
+/** How many finishes are waiting, as shown at this width. */
+function waiting(page: Page): Locator {
+    return panel(page).getByText(/waiting/).filter({ visible: true });
+}
+
+/** Where the heading and every row on screen start. Not their sizes: an age reaching "10m" can wrap its line. */
+async function positions(page: Page): Promise<object[]> {
+    const things = [panel(page).getByRole('heading'), ...await rows(page).filter({ visible: true }).all()];
+    return Promise.all(things.map(async (thing) => {
+        const { x, y } = await boxOf(thing);
+        return { x, y };
+    }));
+}
+
+test.describe('new finishes waiting while the panel is held', () => {
+    test('are counted at the end of the heading line under the mouse, moving nothing, until it leaves', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        await rows(page).nth(0).hover();
+        const before = await positions(page);
+        await refresh(page);
+        await expect(waiting(page)).toHaveCount(0);
+
+        addFinish(feed, 'New Raid');
+        await refresh(page);
+        await expect(waiting(page)).toHaveText('1 new finish waiting');
+        expect(await positions(page)).toEqual(before);
+
+        addFinish(feed, 'New Raid', '95098');
+        addFinish(feed, 'New Raid', '95097');
+        // A message is held back too, and isn't a finish.
+        feed.notice = 'maintenance';
+        await refresh(page);
+        await expect(waiting(page)).toHaveText('3 new finishes waiting');
+        await expectMessage(page, null);
+        expect(await positions(page)).toEqual(before);
+
+        const count = await boxOf(waiting(page));
+        const heading = await boxOf(panel(page).getByRole('heading', { name: 'Just Finished', exact: true }));
+        const list = await boxOf(panel(page).getByRole('list', { name: 'Just Finished', exact: true }));
+        expect(count.x + count.width).toBeCloseTo(list.x + list.width, 0);
+        expect(count.y).toBeGreaterThanOrEqual(heading.y);
+        expect(count.y + count.height).toBeLessThanOrEqual(heading.y + heading.height);
+        // Plain text: not read out, not something to press, and no part of the panel's name.
+        await expectNoLiveRegion(page);
+        await expect(panel(page).getByRole('link', { name: /waiting/ })).toHaveCount(0);
+        await expect(panel(page).getByRole('button')).toHaveCount(0);
+        await expect(page.getByRole('region', { name: 'Just Finished', exact: true })).toHaveCount(1);
+
+        replaceAllFinishes(feed);
+        await refresh(page);
+        await expect(waiting(page)).toHaveText('10+ new finishes waiting');
+        expect(await positions(page)).toEqual(before);
+
+        await page.mouse.move(0, 0);
+        await expect(waiting(page)).toHaveCount(0);
+        await expectMessage(page, MAINTENANCE);
+        await expect(rows(page).filter({ hasText: 'New Raid' })).toHaveCount(3);
+
+        // Nothing is waiting when nothing is held.
+        addFinish(feed, 'Another Raid');
+        await refresh(page);
+        await expect(rows(page).nth(3)).toContainText('Another Raid');
+        await expect(waiting(page)).toHaveCount(0);
+    });
+
+    test('are counted while keyboard focus is inside, moving nothing, until it leaves', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        await openPaused(page);
+        await rows(page).nth(0).getByRole('link').first().focus();
+        await page.keyboard.press('Tab');
+        const before = await positions(page);
+        await expect(waiting(page)).toHaveCount(0);
+
+        addFinish(feed, 'New Raid');
+        await refresh(page);
+        await expect(waiting(page)).toHaveText('1 new finish waiting');
+        expect(await positions(page)).toEqual(before);
+
+        await page.getByRole('main').getByRole('link', { name: /^Leaderboard/ }).focus();
+        await expect(waiting(page)).toHaveCount(0);
+        await expect(rows(page).nth(3)).toContainText('New Raid');
+    });
+
+    test('are counted for a mouse that was already on the panel while it loaded', async ({ page, request }) => {
+        const feed = await stubFeed(page, request);
+        const release = await holdFirstAnswer(page);
+        await openPaused(page);
+        await panel(page).getByRole('heading').hover();
+        await expect(rows(page)).toHaveCount(0);
+        release();
+        await expect(rows(page)).toHaveCount(10);
+        // Still inside the panel, so the mouse never enters it from outside.
+        await rows(page).nth(0).hover();
+
+        addFinish(feed, 'New Raid');
+        await refresh(page);
+        await expect(waiting(page)).toHaveText('1 new finish waiting');
+        await expect(rows(page).filter({ hasText: 'New Raid' })).toHaveCount(0);
+
+        await page.mouse.move(0, 0);
+        await expect(waiting(page)).toHaveCount(0);
+        await expect(rows(page).nth(3)).toContainText('New Raid');
+    });
+
+    test.describe('in a narrow window', () => {
+        test.use({ viewport: { width: 360, height: 780 } });
+
+        test('are counted only if they would be among the five rows shown', async ({ page, request }) => {
+            const feed = await stubFeed(page, request);
+            await openPaused(page);
+            await rows(page).nth(0).hover();
+            const before = await positions(page);
+
+            addFinish(feed, 'Sixth', '95099', 5);
+            await refresh(page);
+            await expect(waiting(page)).toHaveCount(0);
+
+            addFinish(feed, 'Fifth', '95098', 4);
+            await refresh(page);
+            await expect(waiting(page)).toHaveText('1 new finish waiting');
+            expect(await positions(page)).toEqual(before);
+
+            replaceAllFinishes(feed);
+            await refresh(page);
+            await expect(waiting(page)).toHaveText('5 new finishes waiting');
+            expect(await positions(page)).toEqual(before);
+            await expectNoElementOverflow(waiting(page), 'the waiting count');
+            await expectNoOverflow(page);
+        });
     });
 });
 

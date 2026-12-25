@@ -20,21 +20,31 @@ Waiting on: nothing
 ## Files
 
 Commits 1 and 2 (red, code): the route says which message applies
-- [ ] `tests/routes/recent-finishes.test.ts`
-- [ ] `src/app/api/recent-finishes/route.ts`, `src/lib/db/queries.ts` (the 30-minute constant)
+- [x] `tests/routes/recent-finishes.test.ts`
+- [x] `src/app/api/recent-finishes/route.ts`, `src/lib/db/queries.ts` (the 30-minute constant)
 
 Commits 3 and 4 (red, code): the panel shows it
-- [ ] `e2e/just-finished.spec.ts`
-- [ ] `src/components/JustFinished.tsx`
+- [x] `e2e/just-finished.spec.ts`
+- [x] `src/components/JustFinished.tsx`
 
 Commits 5 and 6 (red, code): new finishes waiting
-- [ ] `e2e/just-finished.spec.ts`
-- [ ] `src/components/JustFinished.tsx`
+- [x] `e2e/just-finished.spec.ts`
+- [x] `src/components/JustFinished.tsx`
 
 Commit 7: the maintenance screenshot
-- [ ] `e2e/visual.spec.ts`, `e2e/maintenance-banner.spec.ts` (comment)
+- [x] `e2e/visual.spec.ts`, `e2e/maintenance-banner.spec.ts` (comment)
 
 Commit 8: docs
-- [ ] `docs/e2e-coverage.md`, `docs/cloudflare.md`
+- [x] `docs/e2e-coverage.md`, `docs/cloudflare.md`
 
 ## Red runs and bite proofs
+
+| Chunk | Red |
+|---|---|
+| Which message applies (route) | 10 of 10 new tests failed at 1d67393; the other 19 passed |
+| The panel's messages | 10 failed at c3e6009, on the missing message; the other 11 passed |
+| New finishes waiting | 3 of 3 failed at effe703 |
+
+- Playwright: seven deliberate breaks in one build, each caught: `docs/e2e-coverage.md`.
+- Mutation (`mutate:diff -- a585320...HEAD --typecheck`) at a7df2ef: 100% overall, 13 killed, 0 survived,
+  0 uncovered, 8 compile errors. No kill loop needed. `JustFinished.tsx` is Playwright's.

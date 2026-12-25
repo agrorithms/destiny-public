@@ -28,7 +28,8 @@ the private scan notes.
 homepage's Just Finished panel): URI Path starts with `/api/recent-finishes`, eligible for cache, Edge
 TTL *use cache-control header if present, bypass cache if not*, Browser TTL *override origin, 1 second*.
 Leaving out the Browser TTL gives visitors a copy that lasts 4 hours (`docs/decisions.md`). The origin
-sends `s-maxage=15, stale-while-revalidate=30`, and `no-store` on errors. Until the rule exists the edge
+sends `s-maxage=15, stale-while-revalidate=30`, and `no-store` on errors, during a Maintenance Pause and
+while the Tracker's database is closed, so that no message outlasts its cause. Until the rule exists the edge
 caches nothing for this path, and each web worker's own 15-second copy is what limits database reads.
 Once it is added, check it with the commands below and move it into the table.
 

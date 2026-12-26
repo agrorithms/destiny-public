@@ -96,9 +96,10 @@ export async function GET(
 
     const part = request.nextUrl.searchParams.get('part');
     const activeOnly = part === 'active';
-    const hours = parseInt(request.nextUrl.searchParams.get('hours') || '48', 10);
+    // Number, not parseInt, which would read `24.5` and `24abc` as 24. An empty value counts as missing.
+    const hours = Number(request.nextUrl.searchParams.get('hours') || 48);
 
-    if (!activeOnly && (hours < 1 || hours > 720)) {
+    if (!activeOnly && (!Number.isInteger(hours) || hours < 1 || hours > 720)) {
         return withNoStore(NextResponse.json({ error: 'hours must be between 1 and 720' }, { status: 400 }));
     }
 

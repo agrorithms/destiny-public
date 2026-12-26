@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/leaderboard/route';
 import { __resetSwrCacheForTests } from '@/lib/cache/swr-cache';
-import { resetTestDb } from '../helpers/db';
+import { resetTestDb, testDb } from '../helpers/db';
 import { seedRun } from '../helpers/seed';
 import { DP_EPIC, DP_NORMAL, NON_RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../helpers/pgcr-builder';
 
@@ -44,8 +44,12 @@ beforeEach(() => {
     __resetSwrCacheForTests();
 });
 
+function request(query: Record<string, string>): Promise<Response> {
+    return GET(new NextRequest(`http://localhost:3100/api/leaderboard?${new URLSearchParams(query)}`));
+}
+
 async function respond(query: Record<string, string>): Promise<Response> {
-    const response = await GET(new NextRequest(`http://localhost:3100/api/leaderboard?${new URLSearchParams(query)}`));
+    const response = await request(query);
     expect(response.status).toBe(200);
     return response;
 }
@@ -169,5 +173,57 @@ describe('Total Clears under a Difficulty', () => {
         const body = await get({ mode: 'aggregate', difficulty: 'epic' });
 
         expect(body.raidKeys).toEqual(['the_desert_perpetual']);
+    });
+});
+
+/**
+ * The route answers for the time slider's windows and no others. The eight are written out here
+ * rather than imported, so changing the site's list has to be a deliberate change to this test.
+ */
+describe.each<Board>(['fullClears', 'fastest'])('GET /api/leaderboard?hours= on the %s board', (board) => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it.each([1, 2, 6, 12, 24, 48, 168, 720])('answers for the offered window of %i hours', async (hours) => {
+        expect(await get(perRaid(board, { hours: String(hours) }))).toMatchObject({ hours });
+    });
+
+    it.each(['0', '3', '4', '167', '721', 'abc', '24abc', '24.5'])(
+        'refuses hours=%s, naming the windows it accepts, and computes nothing',
+        async (hours) => {
+            const prepare = vi.spyOn(testDb(), 'prepare');
+
+            const response = await request(perRaid(board, { hours }));
+
+            expect(response.status).toBe(400);
+            expect(await response.json()).toEqual({ error: 'hours must be one of 1, 2, 6, 12, 24, 48, 168, 720' });
+            // The cache only ever stores what a query returned, so no query means nothing cached.
+            expect(prepare).not.toHaveBeenCalled();
+
+            // The control: an offered window does reach the database through the same spy.
+            await respond(perRaid(board, { hours: '24' }));
+            expect(prepare).toHaveBeenCalled();
+        },
+    );
+
+    it.each<[string, Record<string, string>]>([
+        ['no hours', {}],
+        ['an empty hours', { hours: '' }],
+    ])('with %s, answers for the site\'s default of 24', async (_label, query) => {
+        expect(await get(perRaid(board, query))).toMatchObject({ hours: 24 });
+    });
+});
+
+describe('GET /api/leaderboard?limit=', () => {
+    it.each(['xyz', '1.5', '50abc', '0', '501'])('refuses limit=%s', async (limit) => {
+        const response = await request({ limit });
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'limit must be between 1 and 500' });
+    });
+
+    it.each(['1', '500'])('accepts limit=%s', async (limit) => {
+        expect((await request({ limit })).status).toBe(200);
     });
 });

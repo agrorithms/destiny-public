@@ -15,6 +15,8 @@ import { DP_EPIC, DP_NORMAL, NON_RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../he
  * show: which `difficulty` values the route accepts, and that a raid with no version at the
  * requested Difficulty has no board at all, while one that has a version but no clears keeps an
  * empty board (decision 6). The SWR cache is per process, so it is emptied before every test.
+ *
+ * The `hours` and `limit` values the route accepts are covered at the end of the file.
  */
 
 /** Every raid with a Master version, written out from the manifest labels. */

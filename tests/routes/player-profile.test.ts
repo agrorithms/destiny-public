@@ -8,7 +8,7 @@ import { RAID_HASH } from '../helpers/bungie-profile-builder';
 
 /**
  * `GET /api/players/{type}/{id}`: the player read route accepts a membership id of 1 to 20
- * digits and nothing else (#9001), on every read it serves.
+ * digits and nothing else (#9001), on every read it serves, and `hours` as a whole number up to 720.
  */
 
 const HOST_ID = '4611686018488940001';

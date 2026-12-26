@@ -1,26 +1,10 @@
 'use client';
 
-export const TIME_RANGE_PRESETS = [
-    { value: 1, label: '1h' },
-    { value: 2, label: '2h' },
-    { value: 6, label: '6h' },
-    { value: 12, label: '12h' },
-    { value: 24, label: '24h' },
-    { value: 48, label: '48h' },
-    { value: 168, label: '7d' },
-    { value: 720, label: '30d' },
-] as const;
-
-export const TIME_RANGE_VALUES = TIME_RANGE_PRESETS.map((preset) => preset.value);
-export const DEFAULT_TIME_RANGE_HOURS = 24;
+import { TIME_RANGE_PRESETS } from '@/lib/time-range';
 
 interface TimeSliderProps {
     value: number;
     onChange: (value: number) => void;
-}
-
-export function isTimeRangePreset(value: number): value is (typeof TIME_RANGE_VALUES)[number] {
-    return TIME_RANGE_VALUES.includes(value as (typeof TIME_RANGE_VALUES)[number]);
 }
 
 export function formatTimeRange(hours: number): string {

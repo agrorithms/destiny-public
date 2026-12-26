@@ -4,6 +4,7 @@ import { getAllRaidDefinitions } from '@/lib/bungie/manifest';
 import { isDifficulty } from '@/lib/bungie/difficulty';
 import { readLeaderboardSnapshot } from '@/lib/maintenance/snapshots';
 import { withCache, withNoStore } from '@/lib/http/cache';
+import { numberParam } from '@/lib/http/number-param';
 import { fastestBody, getLeaderboardResponse } from '@/lib/cache/leaderboard-cache';
 import { DEFAULT_TIME_RANGE_HOURS, TIME_RANGE_VALUES, isTimeRangePreset } from '@/lib/time-range';
 import { LEADERBOARD_BOARD_PARAM, parseLeaderboardBoard } from '@/app/leaderboard/leaderboard-board';
@@ -14,9 +15,8 @@ export async function GET(request: NextRequest) {
 
     // Support comma-separated raid keys: ?raids=garden_of_salvation,salvations_edge,vow_of_the_disciple
     const raidsParam = searchParams.get('raids') || '';
-    // Number, not parseInt, which would read `24.5` and `24abc` as 24. An empty value counts as missing.
-    const hours = Number(searchParams.get('hours') || DEFAULT_TIME_RANGE_HOURS);
-    const limit = Number(searchParams.get('limit') || 50);
+    const hours = numberParam(searchParams, 'hours', DEFAULT_TIME_RANGE_HOURS);
+    const limit = numberParam(searchParams, 'limit', 50);
     const mode = searchParams.get('mode') === 'individual' ? 'individual' : 'aggregate';
     // The page's own parser, so the two can't disagree: a missing or unknown value is the
     // Full Clears board, exactly as before the parameter existed. `fastest` ignores `mode`.
@@ -52,8 +52,7 @@ export async function GET(request: NextRequest) {
         ? raidsParam.split(',').filter((key) => allRaids[key])
         : [];
 
-    // Only the slider's windows, never rounded to the nearest: that would answer for a window
-    // the caller didn't ask for.
+    // Refused, not rounded to the nearest: that would answer for a window the caller didn't ask for.
     if (!isTimeRangePreset(hours)) {
         return withNoStore(NextResponse.json(
             { error: `hours must be one of ${TIME_RANGE_VALUES.join(', ')}` },

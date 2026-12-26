@@ -14,6 +14,7 @@ import { buildActiveSessionPayload } from '@/lib/active-session/format';
 import { toProfilePlayer } from '@/lib/active-session/live-profile';
 import { isMembershipId } from '@/lib/active-session/roster';
 import { withCache, withNoStore } from '@/lib/http/cache';
+import { numberParam } from '@/lib/http/number-param';
 
 const validMembershipTypes = new Set([1, 2, 3, 5, 6]);
 
@@ -96,8 +97,7 @@ export async function GET(
 
     const part = request.nextUrl.searchParams.get('part');
     const activeOnly = part === 'active';
-    // Number, not parseInt, which would read `24.5` and `24abc` as 24. An empty value counts as missing.
-    const hours = Number(request.nextUrl.searchParams.get('hours') || 48);
+    const hours = numberParam(request.nextUrl.searchParams, 'hours', 48);
 
     if (!activeOnly && (!Number.isInteger(hours) || hours < 1 || hours > 720)) {
         return withNoStore(NextResponse.json({ error: 'hours must be between 1 and 720' }, { status: 400 }));

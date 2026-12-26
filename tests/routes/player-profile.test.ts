@@ -79,3 +79,34 @@ describe('GET /api/players/{type}/{id} membership id', () => {
         expect((await response.json()).activeSession).toMatchObject({ membershipId: HOST_ID, activityHash: RAID_HASH });
     });
 });
+
+/** Unlike the leaderboard, this route takes any whole number of hours up to 30 days. */
+describe('GET /api/players/{type}/{id}?hours=', () => {
+    it.each(['abc', '24abc', '24.5', '0', '721'])('refuses hours=%s', async (hours) => {
+        const response = await read(HOST_ID, `?hours=${hours}`);
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'hours must be between 1 and 720' });
+    });
+
+    it.each([1, 100, 720])('answers for %i hours', async (hours) => {
+        const response = await read(HOST_ID, `?hours=${hours}`);
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ hours });
+    });
+
+    it.each([
+        ['no hours', ''],
+        ['an empty hours', '?hours='],
+    ])('with %s, answers for 48', async (_label, query) => {
+        const response = await read(HOST_ID, query);
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ hours: 48 });
+    });
+
+    it('ignores hours on the active-session read', async () => {
+        expect((await read(HOST_ID, '?part=active&hours=abc')).status).toBe(200);
+    });
+});

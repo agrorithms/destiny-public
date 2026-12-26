@@ -24,6 +24,7 @@ import { getDb } from '../db';
 import { CLEAR_TIME, COMPLETION, buildRaidFilterClause, type RaidFilters } from '../db/queries';
 import { getAllRaidDefinitions, getRaidKeysWithDifficulty } from '../bungie/manifest';
 import { envSeconds, envMs } from '../env';
+import type { TimeRangeHours } from '../time-range';
 import { getOrCompute, type CacheState } from './swr-cache';
 
 type SqlParam = string | number;
@@ -93,8 +94,8 @@ export interface LeaderboardResult {
 /** Rows cached per canonical key. The client max limit is 100. */
 const CACHED_LIMIT = 100;
 
-/** Windows the warmer keeps hot (band 4: > 48h). */
-export const WARM_WINDOWS = [168, 720];
+/** Windows the warmer keeps hot (band 4: > 48h). Typed so each stays one the route answers for. */
+export const WARM_WINDOWS: TimeRangeHours[] = [168, 720];
 
 // ── TTL bands ───────────────────────────────────────────────────────────────
 

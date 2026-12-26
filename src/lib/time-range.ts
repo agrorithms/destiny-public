@@ -13,7 +13,7 @@ export const TIME_RANGE_PRESETS = [
     { value: 720, label: '30d' },
 ] as const;
 
-export type TimeRangeHours = (typeof TIME_RANGE_PRESETS)[number]['value'];
+type TimeRangeHours = (typeof TIME_RANGE_PRESETS)[number]['value'];
 
 export const TIME_RANGE_VALUES = TIME_RANGE_PRESETS.map((preset) => preset.value);
 export const DEFAULT_TIME_RANGE_HOURS = 24;

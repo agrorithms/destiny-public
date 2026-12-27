@@ -54,6 +54,7 @@ Caveats:
 
 - Tile view itself has had no per-fireteam coverage since #157 (#153).
 - One server-side spec, with no browser page, drives the client-write guard on `profile-viewed`, the middleware's per-address limit on it, and the retired write paths' (including `queue-crawl`) 404/405 over HTTP.
+- Another server-side spec, `e2e/api-default-limit.spec.ts`, drives the default rate limit on an API path with no rule of its own, and the 404 of the two removed analytics routes, over HTTP.
 
 Outside those, browser behaviour is unverified. Say so plainly rather than implying the
 server-side checks covered it.
@@ -3515,3 +3516,18 @@ wrap its line, which is the ages ticking (#313) and not the count.
 
 - The quiet message from the real server in a browser: the route test covers the server's half.
 - A request that hangs without failing, which shows no message.
+
+## 2026-12-27 — #9045 every API route has a default rate limit
+
+`e2e/api-default-limit.spec.ts` — two specs over HTTP, with no browser page. An API path with no rule of its
+own answers 60 requests from one address, then the middleware's 429. `/api/analytics/raid-stats` and
+`/api/analytics/sessions` answer 404. `tests/middleware.test.ts` has the limits themselves, the routes with
+none, and the matcher; it calls the middleware directly, so only this spec shows that the built app applies
+the matcher.
+
+**Red runs.** On a build without the change, both specs failed: the first route answered 200, and the 61st
+request 404.
+
+### What is still NOT covered
+
+- The three routes with no limit, over HTTP: `tests/middleware.test.ts` covers them.

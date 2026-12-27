@@ -40,8 +40,8 @@ import { raidStatsIntro, statsScopeFor } from './raid-stats-view';
  *
  * **Cached on the analytics cache lifetime.** `force-dynamic` so a build never reads the
  * Tracker, and the series itself is held in the in-process stale-while-revalidate cache
- * for `ANALYTICS_CACHE_FRESH_SEC` (300s), the same lifetime and knobs as the two analytics
- * endpoints. Next's `revalidate` export can't do this: it must be a literal, so it can't
+ * for `ANALYTICS_CACHE_FRESH_SEC` (300s), the same lifetime and knobs as the Raid Stats tab's
+ * entries. Next's `revalidate` export can't do this: it must be a literal, so it can't
  * read the env knob, and it would prerender the page at build time against whatever
  * database the build machine has. The series carries its own "now", so a cached one
  * still shades the right span. The Provisional estimate is learned inside the same compute

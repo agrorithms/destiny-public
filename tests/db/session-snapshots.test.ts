@@ -3,8 +3,8 @@ import { testDb, resetTestDb } from '../helpers/db';
 
 /**
  * Verifies that `recordSessionSnapshot` persists a snapshot row with the
- * correct total counts and per-raid JSON breakdown. These rows power the
- * session history endpoint (#39).
+ * correct total counts and per-raid JSON breakdown. No page or route reads these
+ * rows; they are kept for measuring Active Sessions coverage (ADR 0009).
  */
 
 import { recordSessionSnapshot } from '@/lib/db/queries';

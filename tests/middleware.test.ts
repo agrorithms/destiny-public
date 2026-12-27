@@ -96,6 +96,18 @@ describe('the default allowance, for an API route with no rule of its own', () =
     });
 });
 
+describe('the routes with no limit', () => {
+    it.each(['/api/live-stats', '/api/recent-finishes', '/api/raids'])('%s answers a 61st request in a minute', (path) => {
+        expect(refused(61, newAddress(), path)).toBe(0);
+    });
+
+    it('are those paths exactly: one beneath them has the default allowance', () => {
+        const address = newAddress();
+        expect(refused(60, address, '/api/raids/below')).toBe(0);
+        expect(status(address, '/api/raids/below')).toBe(429);
+    });
+});
+
 describe('the routes with a rule of their own', () => {
     it.each([
         ['/api/players/3/1', 60],

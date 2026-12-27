@@ -1254,7 +1254,7 @@ export function getRaidStats(
  * uncomputed scope is `null`. Full Clears is computed for every window, so a `null` there is a
  * caller's bug and reads as an empty scope rather than a typed-as-present null.
  */
-export function assembleRaidStats(
+function assembleRaidStats(
     frame: readonly RaidStatsFrameRow[],
     scopes: Record<RaidScope, Map<string, RaidScopeStats> | null>
 ): RaidStatsRow[] {

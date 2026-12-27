@@ -1322,8 +1322,8 @@ export interface RecentFinish {
 
 const RECENT_FINISH_LIMIT = 10;
 
-/** How recently a run must have ended to go above the older ones. */
-const RECENT_FINISH_WINDOW_SECONDS = 1800; // 30 minutes
+/** How recently a run must have ended to go above the older ones, and for the panel not to be quiet. */
+export const RECENT_FINISH_WINDOW_SECONDS = 1800; // 30 minutes
 
 interface RecentFinishRow {
     instanceId: string;

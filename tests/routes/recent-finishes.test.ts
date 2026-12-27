@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GET } from '@/app/api/recent-finishes/route';
+import { GET, type RecentFinishesAnswer } from '@/app/api/recent-finishes/route';
+import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
 import type { RecentFinish } from '@/lib/db/queries';
+import { PAUSE_FIXED_SECONDS, PAUSE_GRACE_SECONDS, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { resetTestDb, testDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
 import { DP_EPIC, NON_RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../helpers/pgcr-builder';
@@ -8,18 +10,23 @@ import { seedPlayer, seedRun, seedRunEndingAt, type SeedRunOptions } from '../he
 
 /**
  * GET /api/recent-finishes, the list behind the homepage's Just Finished panel (#312): which runs
- * are on it, in what order, and what each row says.
+ * are on it, in what order, what each row says, and which message goes above them (#314).
  *
  * The clock is faked (`Date` only) so both sides of the 30-minute line can be tested exactly, and
- * each test starts at least an hour after the last: the route keeps its answer for 15 seconds, so
+ * each test starts at least an hour after the last: the route keeps its rows for 15 seconds, so
  * a test on the same clock would be given the previous test's list.
  */
 
 const MINUTE = 60;
+/** Cache-Control when the shared cache may keep the answer. */
+const SHARED = 'public, max-age=0, s-maxage=15, stale-while-revalidate=30';
 /** The current time of the running test, Unix seconds. */
 let now = Math.floor(Date.now() / 1000);
 
 beforeEach(() => {
+    vi.stubEnv('BUNGIE_SYSTEM_DISABLED_PAUSE_MS', undefined);
+    vi.stubEnv('BUNGIE_MAINTENANCE_GRACE_MS', undefined);
+    resetMaintenanceState();
     resetTestDb();
     now += 60 * MINUTE;
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -28,7 +35,13 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
+    resetMaintenanceState();
 });
+
+function secondsLater(seconds: number): void {
+    vi.setSystemTime((now + seconds) * 1000);
+}
 
 /** A run that ended `endedAgo` seconds ago, stored `foundAgo` seconds ago, finished by one player. */
 function seedFinish(
@@ -234,14 +247,10 @@ describe('what a row says', () => {
 });
 
 describe('caching', () => {
-    function secondsLater(seconds: number): void {
-        vi.setSystemTime((now + seconds) * 1000);
-    }
-
-    it('keeps its answer for 15 seconds, and lets the shared cache do the same', async () => {
+    it('keeps its rows for 15 seconds, and lets the shared cache keep the answer as long', async () => {
         seedFinish('100', { endedAgo: 5 * MINUTE });
         const response = await GET();
-        expect(response.headers.get('Cache-Control')).toBe('public, max-age=0, s-maxage=15, stale-while-revalidate=30');
+        expect(response.headers.get('Cache-Control')).toBe(SHARED);
         expect((await response.json()).finishes).toMatchObject([{ instanceId: '100' }]);
 
         seedFinish('101', { endedAgo: MINUTE });
@@ -249,19 +258,6 @@ describe('caching', () => {
         expect(await listedIds()).toEqual(['100']);
         secondsLater(15);
         expect(await listedIds()).toEqual(['101', '100']);
-    });
-
-    // The Tracker's own Downtime Cleanup closes the database to the site.
-    it('answers 503 while the database is closed, cached nowhere', async () => {
-        seedFinish('100', { endedAgo: MINUTE });
-        await withDbQuiesced(async () => {
-            const response = await GET();
-            expect(response.status).toBe(503);
-            expect(response.headers.get('Cache-Control')).toBe('no-store');
-            expect(await response.json()).toEqual({ error: 'Database maintenance is in progress' });
-        });
-
-        expect(await listedIds()).toEqual(['100']);
     });
 
     it('answers 500 when the list cannot be read, cached nowhere', async () => {
@@ -281,5 +277,88 @@ describe('caching', () => {
         }
 
         expect(await listedIds()).toEqual(['100']);
+    });
+});
+
+/** The route's answer without its rows' details. Every message comes on a 200: none is a server error. */
+async function answer(): Promise<{ notice: RecentFinishesAnswer['notice']; ids: string[]; cacheControl: string | null }> {
+    const response = await GET();
+    expect(response.status).toBe(200);
+    const { notice, finishes: rows } = await response.json() as RecentFinishesAnswer;
+    return { notice, ids: rows.map((row) => row.instanceId), cacheControl: response.headers.get('Cache-Control') };
+}
+
+describe('which message applies', () => {
+    it('says quiet over older runs, and still lists them', async () => {
+        seedFinish('200', { endedAgo: 90 * MINUTE });
+        expect(await answer()).toEqual({ notice: 'quiet', ids: ['200'], cacheControl: SHARED });
+    });
+
+    it('says quiet when there is nothing to list', async () => {
+        expect(await answer()).toMatchObject({ notice: 'quiet', ids: [] });
+    });
+
+    it('has no message once one run that ended up to 30 minutes ago is listed', async () => {
+        seedFinish('100', { endedAgo: 30 * MINUTE });
+        seedFinish('200', { endedAgo: 90 * MINUTE });
+        expect(await answer()).toEqual({ notice: null, ids: ['100', '200'], cacheControl: SHARED });
+    });
+
+    // The rows are kept for 15 seconds, the message isn't.
+    it('turns quiet the second its last recent run is over 30 minutes old', async () => {
+        seedFinish('100', { endedAgo: 30 * MINUTE - 5 });
+        expect(await answer()).toMatchObject({ notice: null, ids: ['100'] });
+        secondsLater(5);
+        expect(await answer()).toMatchObject({ notice: null, ids: ['100'] });
+        secondsLater(6);
+        expect(await answer()).toMatchObject({ notice: 'quiet', ids: ['100'] });
+    });
+
+    it.each([
+        ['recent runs', 5 * MINUTE],
+        ['only older runs, where it replaces quiet', 90 * MINUTE],
+    ])('says maintenance during a Maintenance Pause over %s, cached nowhere', async (_name, endedAgo) => {
+        seedFinish('100', { endedAgo });
+        recordBungieMaintenancePause('test');
+        expect(await answer()).toEqual({ notice: 'maintenance', ids: ['100'], cacheControl: 'no-store' });
+    });
+
+    it('starts and stops saying maintenance with the pause, grace included, not with the kept rows', async () => {
+        seedFinish('100', { endedAgo: 5 * MINUTE });
+        expect(await answer()).toMatchObject({ notice: null });
+        recordBungieMaintenancePause('test');
+        expect(await answer()).toMatchObject({ notice: 'maintenance' });
+
+        const pause = PAUSE_FIXED_SECONDS + PAUSE_GRACE_SECONDS;
+        secondsLater(pause - 1);
+        expect(await answer()).toMatchObject({ notice: 'maintenance' });
+        secondsLater(pause);
+        expect(await answer()).toEqual({ notice: null, ids: ['100'], cacheControl: SHARED });
+    });
+
+    // The Tracker's own Downtime Cleanup closes the database to the site.
+    it('says unavailable while the database is closed, cached nowhere', async () => {
+        seedFinish('100', { endedAgo: 5 * MINUTE });
+        await withDbQuiesced(async () => {
+            expect(await answer()).toEqual({ notice: 'unavailable', ids: [], cacheControl: 'no-store' });
+        });
+        expect(await answer()).toEqual({ notice: null, ids: ['100'], cacheControl: SHARED });
+    });
+
+    it('says unavailable as soon as the database closes, even with rows kept from just before', async () => {
+        seedFinish('100', { endedAgo: 5 * MINUTE });
+        expect(await answer()).toMatchObject({ ids: ['100'] });
+        await withDbQuiesced(async () => {
+            expect(await answer()).toMatchObject({ notice: 'unavailable', ids: [] });
+        });
+    });
+
+    // The cleanup runs during a pause, and the list can't be read then whatever Bungie is doing.
+    it('says unavailable, not maintenance, when a Downtime Cleanup runs during the pause', async () => {
+        seedFinish('100', { endedAgo: 5 * MINUTE });
+        recordBungieMaintenancePause('test');
+        await withDbQuiesced(async () => {
+            expect(await answer()).toMatchObject({ notice: 'unavailable', ids: [] });
+        });
     });
 });

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page, Request } from '@playwright/test';
+import { recordBungieMaintenancePause } from '../src/lib/bungie/maintenance';
+import { resetMaintenanceState } from '../tests/helpers/bungie-maintenance';
 import { expect, test } from './support/test-fixtures';
 import { LEADERBOARD_PLAYERS, removeRecentFinishes } from './support/seed-world';
 import { seedListedRecentFinishes } from './support/recent-finishes';
@@ -36,14 +38,19 @@ const DYNAMIC_ROUTE_FIXTURES: Record<string, string> = {
 };
 
 /**
- * Pages whose URL draws a different layout from the bare route, screenshotted as well.
+ * Pages screenshotted again in a state the bare route doesn't show, chosen by URL or, for
+ * `home-maintenance`, by the server's state.
  * The Raid Activity chart's 24-hour and 30-day presets (#195) put different ticks and
  * shades on the axis, and only a human looking at them can say whether 30 days of labels
  * reads well at 360px. The Full Clears scope (#204) draws a sparser line, different default
  * raids and the no-estimate note. The Raid Stats tab (#200) is a second page under the same
  * route: its cards at 7 days, and at 30 days with the line that replaces the scope links.
+ *
+ * `home-maintenance` is the homepage again, during a Maintenance Pause (#314): the site-wide banner and the
+ * Just Finished panel's message say similar things, and only a human can say whether both should.
  */
 const EXTRA_ROUTES: Route[] = [
+    { slug: 'home-maintenance', path: '/', during: (page, run) => withMaintenancePause(() => withRecentFinishes(page, run)) },
     { slug: 'activity-24h', path: '/activity?range=24h' },
     { slug: 'activity-30d', path: '/activity?range=30d' },
     { slug: 'activity-full', path: '/activity?scope=full' },
@@ -58,6 +65,8 @@ interface Route {
     /** Folder- and filename-safe name: `home`, `active-sessions`, `player`. */
     slug: string;
     path: string;
+    /** Sets up what the page needs, calls `run` to open it, and puts everything back. */
+    during?: (page: Page, run: () => Promise<void>) => Promise<void>;
 }
 
 function allRoutes(): Route[] {
@@ -72,8 +81,9 @@ function allRoutes(): Route[] {
             url = DYNAMIC_ROUTE_FIXTURES[pattern];
             if (!url) throw new Error(`No fixture URL for ${pattern}; add one to DYNAMIC_ROUTE_FIXTURES.`);
         }
-        const slug = pattern === '/' ? 'home' : pattern.split('/').filter((s) => s && !s.startsWith('[')).join('-');
-        routes.push({ slug, path: url });
+        const isHome = pattern === '/';
+        const slug = isHome ? 'home' : pattern.split('/').filter((s) => s && !s.startsWith('[')).join('-');
+        routes.push({ slug, path: url, during: isHome ? withRecentFinishes : undefined });
     }
     return [...routes, ...EXTRA_ROUTES].sort((a, b) => a.slug.localeCompare(b.slug));
 }
@@ -89,6 +99,16 @@ async function withRecentFinishes(page: Page, run: () => Promise<void>): Promise
         await run();
     } finally {
         removeRecentFinishes();
+    }
+}
+
+/** A real Maintenance Pause, which the server reads from the state file, for as long as `run` takes. */
+async function withMaintenancePause(run: () => Promise<void>): Promise<void> {
+    recordBungieMaintenancePause('visual check');
+    try {
+        await run();
+    } finally {
+        resetMaintenanceState();
     }
 }
 
@@ -126,8 +146,8 @@ for (const route of allRoutes()) {
         const width = page.viewportSize()?.width;
         const theme = testInfo.project.use.colorScheme === 'dark' ? 'dark' : 'light';
 
-        if (route.slug === 'home') await withRecentFinishes(page, () => gotoAndSettle(page, route.path));
-        else await gotoAndSettle(page, route.path);
+        const open = () => gotoAndSettle(page, route.path);
+        await (route.during ? route.during(page, open) : open());
         await page.evaluate(() => document.fonts.ready);
 
         // The pre-paint script in layout.tsx sets `.dark` from the OS preference when

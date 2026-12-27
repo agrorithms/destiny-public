@@ -100,6 +100,19 @@ body {
   animation: row-flash 2s ease-out;
 }
 
+/* One-shot fade for a row that a Just Finished refresh brought in. */
+@keyframes row-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row-fade-in {
+    animation: row-fade-in 1s ease-out;
+  }
+}
+
 /*
  * The GoS 10k range filter's disclosure (#108): a collapsed bar below `xl`, an
  * always-open rail from `xl` up, and one set of forms for both. A closed <details>

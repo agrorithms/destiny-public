@@ -13,6 +13,16 @@ interface RateLimitRule {
     windowMs: number;
 }
 
+/** API routes with no rate limit, by exact path. Only for a route that is cheap however often it's called. */
+const UNLIMITED_API_PATHS: ReadonlySet<string> = new Set([
+    // Answers from a 15-second in-process copy, and every open page polls it.
+    '/api/live-stats',
+    // Answers from a 15-second in-process copy, and every open homepage polls it.
+    '/api/recent-finishes',
+    // Reads no database: the raid list is a constant.
+    '/api/raids',
+]);
+
 const rateLimitStore = new Map<string, RateLimitEntry>();
 let lastPruneAt = 0;
 
@@ -227,7 +237,7 @@ function getRateLimitRules(request: NextRequest): RateLimitRule[] {
 
     // Every other API route shares one allowance, so a new route is limited without being
     // listed here. The pages in the matcher have no limit.
-    if (pathname.startsWith('/api/')) {
+    if (pathname.startsWith('/api/') && !UNLIMITED_API_PATHS.has(pathname)) {
         return [{ bucket: 'api-default', limit: 60, windowMs: 60_000 }];
     }
 

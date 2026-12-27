@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRunDuration } from './helpers';
+import { formatRelativeTime, formatRunDuration, raidReportRunUrl } from './helpers';
 
 /**
  * The one run-duration formatter (#109).
@@ -52,5 +52,38 @@ describe('formatting a run duration', () => {
         // The fallback is a parameter rather than a second function so that there is
         // still exactly one place the digits are assembled.
         expect(formatRunDuration(null, '—')).toBe('—');
+    });
+});
+
+/** How long ago something ended: a profile's recent raids, and the homepage's Just Finished panel (#312). */
+describe('formatting how long ago something was', () => {
+    const NOW_MS = Date.UTC(2026, 11, 24, 12, 0, 0);
+    const secondsAgo = (seconds: number) => formatRelativeTime(NOW_MS / 1000 - seconds, NOW_MS);
+
+    it('reads "just now" under a minute', () => {
+        expect(secondsAgo(0)).toBe('just now');
+        expect(secondsAgo(59)).toBe('just now');
+    });
+
+    // The Tracker keeps an end time up to an hour ahead of its own clock.
+    it('reads "just now" for a time in the future', () => {
+        expect(secondsAgo(-1)).toBe('just now');
+        expect(secondsAgo(-3600)).toBe('just now');
+    });
+
+    it('counts whole minutes, then hours and minutes, then days and hours', () => {
+        expect(secondsAgo(60)).toBe('1m ago');
+        expect(secondsAgo(3599)).toBe('59m ago');
+        expect(secondsAgo(3600)).toBe('1h 0m ago');
+        expect(secondsAgo(2 * 3600 + 5 * 60 + 59)).toBe('2h 5m ago');
+        expect(secondsAgo(86_399)).toBe('23h 59m ago');
+        expect(secondsAgo(86_400)).toBe('1d 0h ago');
+        expect(secondsAgo(3 * 86_400 + 4 * 3600)).toBe('3d 4h ago');
+    });
+});
+
+describe("a run's raid.report link", () => {
+    it('opens the run by its instance id', () => {
+        expect(raidReportRunUrl('17091392013')).toBe('https://raid.report/pgcr/17091392013');
     });
 });

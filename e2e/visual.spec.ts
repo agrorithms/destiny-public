@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from './support/test-fixtures';
-import { LEADERBOARD_PLAYERS } from './support/seed-world';
+import { LEADERBOARD_PLAYERS, removeRecentFinishes } from './support/seed-world';
+import { seedListedRecentFinishes } from './support/recent-finishes';
 import { VISUAL_CHECK_DIR } from './support/visual-check-dir';
 import { expectNoOverflow } from './support/viewport';
 
@@ -77,6 +78,20 @@ function allRoutes(): Route[] {
     return [...routes, ...EXTRA_ROUTES].sort((a, b) => a.slug.localeCompare(b.slug));
 }
 
+/**
+ * The homepage's Just Finished panel (#312) with a Checkpoint badge, Difficulties and full-length
+ * names, which the static world has none of. Only while the homepage is open: on the leaderboards
+ * and Raid Stats these runs would change what the other screenshots show.
+ */
+async function withRecentFinishes(page: Page, run: () => Promise<void>): Promise<void> {
+    try {
+        await seedListedRecentFinishes(page.request);
+        await run();
+    } finally {
+        removeRecentFinishes();
+    }
+}
+
 /** How long no request may be awaiting its response before the page counts as drawn. */
 const QUIET_MS = 500;
 
@@ -111,7 +126,8 @@ for (const route of allRoutes()) {
         const width = page.viewportSize()?.width;
         const theme = testInfo.project.use.colorScheme === 'dark' ? 'dark' : 'light';
 
-        await gotoAndSettle(page, route.path);
+        if (route.slug === 'home') await withRecentFinishes(page, () => gotoAndSettle(page, route.path));
+        else await gotoAndSettle(page, route.path);
         await page.evaluate(() => document.fonts.ready);
 
         // The pre-paint script in layout.tsx sets `.dark` from the OS preference when

@@ -37,7 +37,7 @@ import type { DestinyProfileResponse } from '@/lib/bungie/types';
 // the Archive's /gos10k panels now; `src/lib/utils/helpers.ts` is pure, so importing it
 // costs this client module nothing. Imported under its real name rather than the old
 // local one so that the two renderings of a raid time are greppable as one thing.
-import { formatRunDuration } from '@/lib/utils/helpers';
+import { formatRelativeTime, formatRunDuration, isoToUnix } from '@/lib/utils/helpers';
 
 // Mirrors PAGE_TOKEN_HEADER in src/lib/http/request-auth.ts (kept local so this client module
 // avoids importing the server-only crypto helper).
@@ -671,7 +671,7 @@ export default function PlayerProfileClient({ pageToken }: { pageToken: string }
                                                         <tr key={row.instanceId} className="border-b border-gray-100 dark:border-gray-800">
                                                             <td className="py-2 ui-text-primary">{row.raidName}</td>
                                                             <td className="py-2 text-right ui-text-secondary" title={formatCompletionDate(row.completedAt)}>
-                                                                {formatRelativeTime(row.completedAt)}
+                                                                {formatRelativeTime(isoToUnix(row.completedAt))}
                                                             </td>
                                                             <td className="py-2 text-right ui-text-secondary">{formatRunDuration(row.timePlayedSeconds)}</td>
                                                         </tr>
@@ -984,27 +984,6 @@ function formatCompletionDate(dateIso: string): string {
         hour: 'numeric',
         minute: '2-digit',
     });
-}
-
-function formatRelativeTime(dateIso: string): string {
-    const now = Date.now();
-    const target = new Date(dateIso).getTime();
-    const diffSeconds = Math.max(0, Math.floor((now - target) / 1000));
-
-    const days = Math.floor(diffSeconds / 86400);
-    const hours = Math.floor((diffSeconds % 86400) / 3600);
-    const minutes = Math.floor((diffSeconds % 3600) / 60);
-
-    if (days > 0) {
-        return `${days}d ${hours}h ago`;
-    }
-    if (hours > 0) {
-        return `${hours}h ${minutes}m ago`;
-    }
-    if (minutes > 0) {
-        return `${minutes}m ago`;
-    }
-    return 'just now';
 }
 
 function sortRaidSummary(

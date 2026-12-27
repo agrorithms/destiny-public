@@ -10,10 +10,7 @@ import { useViewMode, useTimeRange, useLeaderboardSize, useDifficultyFilter, use
 import type { FastestClearEntry, IndividualLeaderboard, LeaderboardResponseEntry } from '@/lib/cache/leaderboard-cache';
 import { parseLeaderboardBoard } from './leaderboard-board';
 import { LeaderboardTabs } from './LeaderboardTabs';
-import { DIFFICULTIES, type Difficulty } from '@/lib/bungie/difficulty';
-
-/** The Difficulty dropdown's option labels, in `DIFFICULTIES` order after All. */
-const DIFFICULTY_LABELS: Record<Difficulty, string> = { normal: 'Normal', master: 'Master', epic: 'Epic' };
+import { DIFFICULTIES, DIFFICULTY_LABELS } from '@/lib/bungie/difficulty';
 
 interface RaidOption {
     key: string;

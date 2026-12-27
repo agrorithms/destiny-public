@@ -78,3 +78,33 @@ export function formatRunDuration(
     }
     return `${minutes}:${String(remainder).padStart(2, '0')}`;
 }
+
+/**
+ * How long ago `unixSeconds` was: `just now` under a minute, then `4m ago`, `2h 5m ago`, `3d 4h ago`.
+ * A time in the future also reads `just now`: a stored end time can be a little ahead of the clock.
+ */
+export function formatRelativeTime(unixSeconds: number, nowMs: number = Date.now()): string {
+    const minutes = Math.floor((nowMs / 1000 - unixSeconds) / 60);
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+
+    if (days > 0) return `${days}d ${hours % 24}h ago`;
+    if (hours > 0) return `${hours}h ${minutes % 60}m ago`;
+    if (minutes > 0) return `${minutes}m ago`;
+    return 'just now';
+}
+
+/** One run's page on raid.report. */
+export function raidReportRunUrl(instanceId: string): string {
+    return `https://raid.report/pgcr/${instanceId}`;
+}
+
+/**
+ * Singular or plural, by count: the one convention for it, on Archive and Tracker pages alike.
+ *
+ * Deliberately takes both forms rather than appending an `s`: the Archive page pluralises
+ * `Run`/`Runs` and `it is`/`these are` through the same call.
+ */
+export function plural(n: number, one: string, many: string): string {
+    return n === 1 ? one : many;
+}

@@ -1,3 +1,5 @@
+import JustFinished from '@/components/JustFinished';
+
 export default function Home() {
   return (
     <div className="space-y-8">
@@ -37,6 +39,8 @@ export default function Home() {
           </p>
         </a>
       </div>
+
+      <JustFinished />
     </div>
   );
 }

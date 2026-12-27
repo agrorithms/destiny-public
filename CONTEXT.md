@@ -180,6 +180,12 @@ the Fastest Clears leaderboard draws a Clear Time from. A player being present f
 is not enough — they must have finished it themselves.
 _Avoid_: clear, kill, run
 
+**Recent Finish**:
+One of the latest raid instances that at least one player finished, whether a Full Clear or a
+Checkpoint Run. One per instance, naming only the players who finished it. Usually minutes old, but
+older when nothing newer has been found.
+_Avoid_: recent clear, recent completion, match
+
 **Clear Time**:
 How long a Full Clear took, from the instance starting to the instance ending — the run's
 duration, not any one player's time in it. Every player with a Completion in that run is credited

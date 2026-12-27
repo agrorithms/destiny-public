@@ -43,7 +43,8 @@ export interface RaidStatsRead<T> {
     state: CacheState | null;
 }
 
-function cacheOptions(): SwrOptions {
+/** The analytics cache lifetime, shared by both `/activity` tabs: these entries and the chart's series. */
+export function analyticsCacheOptions(): SwrOptions {
     return {
         freshMs: envSeconds('ANALYTICS_CACHE_FRESH_SEC', 300) * 1000,
         staleMs: envSeconds('ANALYTICS_CACHE_SWR_SEC', 1800) * 1000,
@@ -62,7 +63,7 @@ function afterPause<T>(query: () => T): () => Promise<T> {
 export function readRaidStatsFrame(hoursBack: number, filters?: RaidFilters): Promise<RaidStatsRead<RaidStatsFrameRow[]>> {
     return getOrCompute(
         `raid-stats:frame:${hoursBack}${filterKeySuffix(filters)}`,
-        cacheOptions(),
+        analyticsCacheOptions(),
         afterPause(() => getRaidStatsFrame(hoursBack, filters))
     );
 }
@@ -79,7 +80,7 @@ export async function readRaidStatsScope(
     if (!isScopeComputed(scope, hoursBack)) return { value: null, state: null };
     return getOrCompute(
         `raid-stats:${scope}:${hoursBack}${filterKeySuffix(filters)}`,
-        cacheOptions(),
+        analyticsCacheOptions(),
         afterPause(() => getRaidScopeStats(hoursBack, scope, filters))
     );
 }

@@ -4,8 +4,8 @@ import { getAllRaidDefinitions } from '@/lib/bungie/manifest';
 import type { RaidOption } from '@/components/RaidMultiSelect';
 import { getRaidsInProgress, type ActivityScope, type RaidsInProgressSeries } from '@/lib/db/queries';
 import { getOrCompute } from '@/lib/cache/swr-cache';
-import { readRaidStatsFrame, readRaidStatsScope } from '@/lib/cache/raid-stats-cache';
-import { envCount, envSeconds } from '@/lib/env';
+import { analyticsCacheOptions, readRaidStatsFrame, readRaidStatsScope } from '@/lib/cache/raid-stats-cache';
+import { envCount } from '@/lib/env';
 import { ActivityChart } from './ActivityChart';
 import { LocalZoneNote } from './ActivityLocal';
 import { ActivityRangeControl } from './ActivityRangeControl';
@@ -231,11 +231,9 @@ function readRaidOptions(): RaidOption[] {
 }
 
 async function readSeries(range: ActivityRange, raidKeys: readonly string[]): Promise<Record<ActivityScope, RaidsInProgressSeries>> {
-    const freshSec = envSeconds('ANALYTICS_CACHE_FRESH_SEC', 300);
-    const swrSec = envSeconds('ANALYTICS_CACHE_SWR_SEC', 1800);
     const { value } = await getOrCompute(
         `raids-in-progress:${range.id}`,
-        { freshMs: freshSec * 1000, staleMs: swrSec * 1000 },
+        analyticsCacheOptions(),
         () => getRaidsInProgress({
             rangeSeconds: range.rangeSeconds,
             stepSeconds: range.stepSeconds,

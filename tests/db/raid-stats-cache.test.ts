@@ -101,7 +101,7 @@ describe('the staged compute', () => {
     });
 });
 
-// The analytics lifetime the route always used: ANALYTICS_CACHE_FRESH_SEC (default 300) and
+// The analytics cache lifetime: ANALYTICS_CACHE_FRESH_SEC (default 300) and
 // ANALYTICS_CACHE_SWR_SEC (default 1800). Only Date is faked, so the pause runs on real timers.
 describe('the cache lifetime', () => {
     beforeEach(() => {

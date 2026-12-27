@@ -377,3 +377,5 @@ did. Where the text above speaks of the endpoint, the route or the API:
   are unchanged.
 - `dnfRate` is still computed in the frame, and nothing displays or sends it.
 - `getRaidStats` and `assembleRaidStats` stay for the tests that check these figures through them.
+- The cached readers still take player-count and difficulty filters, but only tests pass any, so the
+  filter part of the cache key is always empty in the app.

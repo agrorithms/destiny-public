@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { DEFAULT_TIME_RANGE_HOURS, isTimeRangePreset } from '@/components/TimeSlider';
 import { DIFFICULTIES, type Difficulty } from '@/lib/bungie/difficulty';
+import { DEFAULT_TIME_RANGE_HOURS, isTimeRangePreset } from '@/lib/time-range';
 
 const VIEW_MODE_KEY = 'destiny-farm-finder-view-mode';
 const TIME_RANGE_KEY = 'destiny-farm-finder-time-range';

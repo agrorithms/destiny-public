@@ -48,6 +48,12 @@ describe('topFullClears', () => {
         expect(latest([null, 'a'])).toEqual([['ann', null, 400], ['bob', 'a', 200]]);
     });
 
+    it('takes the first of the totals\' raids when a player\'s latest clears in two ended together', () => {
+        const totals = totalsOf([['a', [['ann', 1, 100]]], ['b', [['ann', 1, 100]]]]);
+
+        expect(topFullClears(totals, ['b', 'a'], 10)[0].raidKey).toBe('a');
+    });
+
     it('ranks tied players by the earlier latest clear over all the raids, and they share a rank', () => {
         const totals = totalsOf([
             ['a', [['late', 1, 500], ['early', 2, 300], ['last', 1, 100], ['top', 9, 900]]],

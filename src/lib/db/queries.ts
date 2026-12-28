@@ -907,7 +907,7 @@ export function getClearIdentities(clears: readonly LatestClear[], filters?: Rai
     ORDER BY pp.instance_id IS NULL, p.rowid
   `).all(JSON.stringify(clears), ...filterParams) as (PlayerIdentity & { place: number })[];
 
-    const identities = new Array<PlayerIdentity | null>(clears.length).fill(null);
+    const identities = clears.map((): PlayerIdentity | null => null);
     for (const { place, ...identity } of rows) {
         if (identity.membershipType !== null) identities[place] ??= identity;
     }

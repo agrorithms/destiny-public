@@ -47,25 +47,23 @@ export function topFullClears(totals: FullClearTotals, raidKeys: readonly Totals
     const { ids } = totals;
     const completions = new Uint32Array(ids.length);
     const lastClearAt = new Uint32Array(ids.length);
-    const lastRaid = new Array<TotalsRaidKey>(ids.length);
+    const lastRaid = ids.map((): TotalsRaidKey => null);
 
     // In the totals' own raid order, so the order a selection names its raids in changes nothing.
     for (const [raidKey, raid] of totals.raids) {
         if (!raidKeys.includes(raidKey)) continue;
-        for (let i = 0; i < raid.players.length; i++) {
-            const player = raid.players[i];
+        raid.players.forEach((player, i) => {
             completions[player] += raid.completions[i];
             if (raid.lastClearAt[i] > lastClearAt[player]) {
                 lastClearAt[player] = raid.lastClearAt[i];
                 lastRaid[player] = raidKey;
             }
-        }
+        });
     }
 
     const isBefore = (a: number, b: number): boolean => {
-        if (completions[a] !== completions[b]) return completions[a] > completions[b];
-        if (lastClearAt[a] !== lastClearAt[b]) return lastClearAt[a] < lastClearAt[b];
-        return ids[a] < ids[b];
+        const lead = completions[a] - completions[b] || lastClearAt[b] - lastClearAt[a];
+        return lead > 0 || (lead === 0 && ids[a] < ids[b]);
     };
 
     // Insertion into a short sorted list: nearly every player is behind its last place and stops there,
@@ -101,7 +99,10 @@ function nameKey(player: RankedPlayer): string {
     return `${player.raidKey}|${player.membershipId}`;
 }
 
-export const yieldTick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+/** Lets whatever else is waiting on the event loop run. */
+export function yieldTick(): Promise<void> {
+    return new Promise((resolve) => setImmediate(resolve));
+}
 
 /**
  * Reads the totals of `raidKeys`, and of the runs stored with no raid key, over the last `hours`, one

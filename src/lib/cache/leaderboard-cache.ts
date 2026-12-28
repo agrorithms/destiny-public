@@ -90,8 +90,8 @@ export interface LeaderboardResult {
     band: CacheBand;
 }
 
-/** Rows cached per canonical key. The client max limit is 100. */
-const CACHED_LIMIT = 100;
+/** Rows cached per canonical key, and so the most a request can ask for: the route refuses more. */
+export const MAX_LEADERBOARD_ROWS = 100;
 
 /** Windows the warmer keeps hot (band 4: > 48h). */
 export const WARM_WINDOWS = [168, 720];
@@ -420,11 +420,10 @@ export async function getLeaderboardResponse(request: LeaderboardRequest): Promi
 
     const sortedSelected = [...req.raidKeys].sort();
     const isAll = sortedSelected.length === 0 || isFullSet(sortedSelected, allKeys);
-    const cacheLimit = Math.min(req.limit, CACHED_LIMIT);
     const fSuffix = filterKeySuffix(req.filters);
 
     if (req.board === 'fastest') {
-        return getFastestResponse(req, { allKeys, sortedSelected, isAll, cacheLimit, fSuffix, band, swr });
+        return getFastestResponse(req, { allKeys, sortedSelected, isAll, fSuffix, band, swr });
     }
 
     // Single raid — ranking is mode-agnostic; cache once, wrap per request mode.
@@ -432,9 +431,9 @@ export async function getLeaderboardResponse(request: LeaderboardRequest): Promi
         const raidKey = sortedSelected[0];
         const key = `single|${req.hours}|${raidKey}|fc1${fSuffix}`;
         const { value, state } = await getOrCompute(key, swr, () =>
-            runLeaderboardRows(req.hours, [raidKey], CACHED_LIMIT, req.filters),
+            runLeaderboardRows(req.hours, [raidKey], MAX_LEADERBOARD_ROWS, req.filters),
         );
-        const entries = value.slice(0, cacheLimit);
+        const entries = value.slice(0, req.limit);
         const body = req.mode === 'individual'
             ? individualBody(req.hours, [raidKey], {
                 [raidKey]: { raidKey, raidName: allRaids[raidKey]?.name || raidKey, entries },
@@ -448,15 +447,15 @@ export async function getLeaderboardResponse(request: LeaderboardRequest): Promi
         if (req.mode === 'individual') {
             const key = `individual|${req.hours}||fc1${fSuffix}`;
             const { value, state } = await getOrCompute(key, swr, () =>
-                computeIndividualAll(allKeys, (raidKey) => runLeaderboardRows(req.hours, [raidKey], CACHED_LIMIT, req.filters)),
+                computeIndividualAll(allKeys, (raidKey) => runLeaderboardRows(req.hours, [raidKey], MAX_LEADERBOARD_ROWS, req.filters)),
             );
-            return { body: individualBody(req.hours, allKeys, sliceBoards(value, cacheLimit)), state, band };
+            return { body: individualBody(req.hours, allKeys, sliceBoards(value, req.limit)), state, band };
         }
         const key = `aggregate|${req.hours}||fc1${fSuffix}`;
         const { value, state } = await getOrCompute(key, swr, () =>
-            runLeaderboardRows(req.hours, [], CACHED_LIMIT, req.filters),
+            runLeaderboardRows(req.hours, [], MAX_LEADERBOARD_ROWS, req.filters),
         );
-        return { body: aggregateBody(req.hours, allKeys, value.slice(0, cacheLimit)), state, band };
+        return { body: aggregateBody(req.hours, allKeys, value.slice(0, req.limit)), state, band };
     }
 
     // Bypass — arbitrary subset (2..12 raids). Compute fresh at the requested limit.
@@ -490,13 +489,12 @@ async function getFastestResponse(
         allKeys: string[];
         sortedSelected: string[];
         isAll: boolean;
-        cacheLimit: number;
         fSuffix: string;
         band: CacheBand;
         swr: { freshMs: number; staleMs: number; negativeMs: number };
     },
 ): Promise<LeaderboardResult> {
-    const { allKeys, sortedSelected, isAll, cacheLimit, fSuffix, band, swr } = shape;
+    const { allKeys, sortedSelected, isAll, fSuffix, band, swr } = shape;
     const allRaids = getAllRaidDefinitions();
     const board = (raidKey: string, entries: FastestClearEntry[]): IndividualLeaderboard<FastestClearEntry> => ({
         raidKey,
@@ -508,17 +506,17 @@ async function getFastestResponse(
         const raidKey = sortedSelected[0];
         const key = `fastest-single|${req.hours}|${raidKey}${fSuffix}`;
         const { value, state } = await getOrCompute(key, swr, () =>
-            runFastestClearRows(req.hours, raidKey, CACHED_LIMIT, req.filters),
+            runFastestClearRows(req.hours, raidKey, MAX_LEADERBOARD_ROWS, req.filters),
         );
-        return { body: fastestBody(req.hours, [raidKey], { [raidKey]: board(raidKey, value.slice(0, cacheLimit)) }), state, band };
+        return { body: fastestBody(req.hours, [raidKey], { [raidKey]: board(raidKey, value.slice(0, req.limit)) }), state, band };
     }
 
     if (isAll) {
         const key = `fastest-individual|${req.hours}|${fSuffix}`;
         const { value, state } = await getOrCompute(key, swr, () =>
-            computeIndividualAll(allKeys, (raidKey) => runFastestClearRows(req.hours, raidKey, CACHED_LIMIT, req.filters)),
+            computeIndividualAll(allKeys, (raidKey) => runFastestClearRows(req.hours, raidKey, MAX_LEADERBOARD_ROWS, req.filters)),
         );
-        return { body: fastestBody(req.hours, allKeys, sliceBoards(value, cacheLimit)), state, band };
+        return { body: fastestBody(req.hours, allKeys, sliceBoards(value, req.limit)), state, band };
     }
 
     const boards: Record<string, IndividualLeaderboard<FastestClearEntry>> = {};

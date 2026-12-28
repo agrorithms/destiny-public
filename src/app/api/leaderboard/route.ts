@@ -5,10 +5,18 @@ import { isDifficulty } from '@/lib/bungie/difficulty';
 import { readLeaderboardSnapshot } from '@/lib/maintenance/snapshots';
 import { withCache, withNoStore } from '@/lib/http/cache';
 import { numberParam } from '@/lib/http/number-param';
-import { fastestBody, getLeaderboardResponse } from '@/lib/cache/leaderboard-cache';
+import { MAX_LEADERBOARD_ROWS, fastestBody, getLeaderboardResponse } from '@/lib/cache/leaderboard-cache';
+import { playerCountsFor, type PlayersParam } from '@/lib/player-filters';
 import { DEFAULT_TIME_RANGE_HOURS, TIME_RANGE_VALUES, isTimeRangePreset } from '@/lib/time-range';
 import { LEADERBOARD_BOARD_PARAM, parseLeaderboardBoard } from '@/app/leaderboard/leaderboard-board';
 import type { RaidFilters } from '@/lib/db/queries';
+
+/** Why `count` is refused for `param`, or null when it is missing or one the page offers. */
+function playersError(param: PlayersParam, count: number | undefined): string | null {
+    const counts = playerCountsFor(param);
+    if (count === undefined || counts.includes(count)) return null;
+    return `${param} must be ${counts.length > 1 ? 'one of ' : ''}${counts.join(', ')}`;
+}
 
 export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
@@ -27,30 +35,24 @@ export async function GET(request: NextRequest) {
     // it is folded into the cache key as a constant rather than read here.
 
     const difficultyParam = searchParams.get('difficulty');
-    const exactPlayersParam = searchParams.get('exactPlayers');
-    const maxPlayersParam = searchParams.get('maxPlayers');
+    const exactPlayers = numberParam(searchParams, 'exactPlayers', undefined);
+    const maxPlayers = numberParam(searchParams, 'maxPlayers', undefined);
 
     const filters: RaidFilters = {};
     if (isDifficulty(difficultyParam)) {
         filters.difficulty = difficultyParam;
     }
-    if (exactPlayersParam) {
-        const parsed = parseInt(exactPlayersParam, 10);
-        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 6) {
-            filters.exactPlayers = parsed;
-        }
-    } else if (maxPlayersParam) {
-        const parsed = parseInt(maxPlayersParam, 10);
-        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 6) {
-            filters.maxPlayers = parsed;
-        }
+    if (exactPlayers !== undefined) {
+        filters.exactPlayers = exactPlayers;
+    } else if (maxPlayers !== undefined) {
+        filters.maxPlayers = maxPlayers;
     }
     const hasFilters = filters.difficulty || filters.exactPlayers != null || filters.maxPlayers != null;
 
     const allRaids = getAllRaidDefinitions();
-    const raidKeys = raidsParam
-        ? raidsParam.split(',').filter((key) => allRaids[key])
-        : [];
+    // A raid named twice is one raid: what counts as one raid, several or all of them is decided by
+    // how many keys are here.
+    const raidKeys = [...new Set(raidsParam.split(','))].filter((key) => allRaids[key]);
 
     // Refused, not rounded to the nearest: that would answer for a window the caller didn't ask for.
     if (!isTimeRangePreset(hours)) {
@@ -60,11 +62,17 @@ export async function GET(request: NextRequest) {
         ));
     }
 
-    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LEADERBOARD_ROWS) {
         return withNoStore(NextResponse.json(
-            { error: 'limit must be between 1 and 500' },
+            { error: `limit must be between 1 and ${MAX_LEADERBOARD_ROWS}` },
             { status: 400 }
         ));
+    }
+
+    // Both are checked, though only one is used: an invalid value is refused even beside a valid one.
+    const invalidPlayers = playersError('exactPlayers', exactPlayers) ?? playersError('maxPlayers', maxPlayers);
+    if (invalidPlayers) {
+        return withNoStore(NextResponse.json({ error: invalidPlayers }, { status: 400 }));
     }
 
     try {

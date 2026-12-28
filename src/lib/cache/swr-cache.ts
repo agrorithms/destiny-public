@@ -148,25 +148,17 @@ async function runNextRefresh(store: Store): Promise<void> {
 
 /**
  * Blocking compute for the miss path, deduped via single-flight. If a compute is
- * already running for this key, await it and reuse whatever value it produced instead
- * of running a second synchronous query. A refresh still waiting its turn is dropped:
- * this compute replaces it.
+ * already running for this key, this waits for that one and shares its outcome, value
+ * or error. It never falls back to the stored value, which is too old to serve, and a
+ * failed compute isn't run again for each request that waited on it. A refresh still
+ * waiting its turn is dropped: this compute replaces it.
  */
 async function computeBlocking<T>(key: string, compute: () => T | Promise<T>): Promise<T> {
     const store = getStore();
     store.refreshQueue.delete(key);
 
-    const existing = store.inflight.get(key);
-    if (existing) {
-        await existing.catch(() => undefined);
-        const refreshed = store.values.get(key) as Entry<T> | undefined;
-        if (refreshed) {
-            return refreshed.value;
-        }
-        // The running compute failed and left no value; fall through and compute.
-    }
-
-    return computeAndStore(store, key, compute);
+    const running = store.inflight.get(key) as Promise<T> | undefined;
+    return running ?? computeAndStore(store, key, compute);
 }
 
 /** Whether a read of `key` would be answered at once, fresh or stale, rather than computing it. */

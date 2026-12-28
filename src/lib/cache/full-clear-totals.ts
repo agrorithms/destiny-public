@@ -107,6 +107,22 @@ function nameKey(player: RankedPlayer): string {
     return `${player.raidKey}|${player.membershipId}`;
 }
 
+const LAST_BUILD_KEY = '__destinyFarmFinderLastTotalsBuild__';
+
+/**
+ * Runs `build` once every build asked for before it has finished, however it ended, and an event-loop
+ * turn after. Which one is last is kept on `globalThis` because Next loads a copy of this module per
+ * server entrypoint. A build must never ask for another one: the two would wait for each other.
+ */
+function afterEarlierBuilds<T>(build: () => Promise<T>): Promise<T> {
+    const g = globalThis as unknown as Record<string, Promise<void> | undefined>;
+    const earlier = g[LAST_BUILD_KEY] ?? Promise.resolve();
+    const result = earlier.then(build);
+    // Settles without the result, which would otherwise stay in memory until the next build.
+    g[LAST_BUILD_KEY] = result.then(yieldTick, yieldTick);
+    return result;
+}
+
 /**
  * Reads the totals of `raidKeys`, and of the runs stored with no raid key, over the last `hours`, one
  * raid per query with an event-loop turn between them so other requests can run.
@@ -114,14 +130,26 @@ function nameKey(player: RankedPlayer): string {
  * Then it looks up the names on the first `boardRows` places of the boards most asked for: all raids
  * together and each raid alone. Those need no database afterwards, so they can still be served while it
  * is closed. Any other selection's names are looked up when it is first asked for.
+ *
+ * One build runs at a time in each process: several side by side would each run a query in every turn.
  */
-export async function buildFullClearTotals(
+export function buildFullClearTotals(
     hours: number,
     raidKeys: readonly string[],
     boardRows: number,
     filters?: RaidFilters,
 ): Promise<NamedFullClearTotals> {
-    // One cutoff for every raid, though their queries run at different times.
+    return afterEarlierBuilds(() => readTotals(hours, raidKeys, boardRows, filters));
+}
+
+async function readTotals(
+    hours: number,
+    raidKeys: readonly string[],
+    boardRows: number,
+    filters?: RaidFilters,
+): Promise<NamedFullClearTotals> {
+    // One cutoff for every raid, though their queries run at different times. Taken here, not when the
+    // build was asked for: it may have waited for others.
     const cutoff = hoursAgo(hours);
     const allRaids: TotalsRaidKey[] = [...raidKeys, null];
     const numbers = new Map<string, number>();

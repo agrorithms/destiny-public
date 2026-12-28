@@ -3,8 +3,9 @@ import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/leaderboard/route';
 import { __resetSwrCacheForTests } from '@/lib/cache/swr-cache';
 import { resetTestDb, testDb } from '../helpers/db';
+import { withDbQuiesced } from '../helpers/db-quiesce';
 import { seedRun } from '../helpers/seed';
-import { DP_EPIC, DP_NORMAL, NON_RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../helpers/pgcr-builder';
+import { DP_EPIC, DP_NORMAL, NON_RAID_HASH, RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../helpers/pgcr-builder';
 
 /**
  * `GET /api/leaderboard?difficulty=` (#41), driven through the route handler against the test
@@ -16,7 +17,8 @@ import { DP_EPIC, DP_NORMAL, NON_RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../he
  * requested Difficulty has no board at all, while one that has a version but no clears keeps an
  * empty board (decision 6). The SWR cache is per process, so it is emptied before every test.
  *
- * The `hours`, `limit`, player filter and `raids` values the route accepts are covered after that.
+ * The `hours`, `limit`, player filter and `raids` values the route accepts are covered after that,
+ * and then how a Fastest Clears answer for several raids is put together from the cache.
  */
 
 /** Every raid with a Master version, written out from the manifest labels. */
@@ -299,5 +301,245 @@ describe.each<Board>(['fullClears', 'fastest'])('a raid named more than once on 
 
         expect(await repeated.json()).toEqual(once);
         expect(repeated.headers.get('X-Cache')).toBe('HIT');
+    });
+});
+
+/**
+ * Fastest Clears for several raids is put together from one cached board per raid. The clock is faked
+ * so entries can age: a 24-hour board is fresh for 3 minutes and may be served for 15.
+ */
+describe('Fastest Clears for several raids', () => {
+    const FRESH_MS = 180_000;
+    /** Past fresh, still served. */
+    const STALE_MS = FRESH_MS + 20_000;
+
+    const HASHES = {
+        vault_of_glass: VOG_NORMAL,
+        salvations_edge: RAID_HASH,
+        the_desert_perpetual: DP_NORMAL,
+    };
+    type Raid = keyof typeof HASHES;
+    const [A, B, C]: Raid[] = ['vault_of_glass', 'salvations_edge', 'the_desert_perpetual'];
+
+    interface FastestBody {
+        raidKeys: string[];
+        leaderboards: Record<string, { raidName: string; entries: { membershipId: string; clearTimeSeconds: number; rank: number }[] }>;
+    }
+
+    let runs = 0;
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    function clear(raid: Raid, seconds: number, ...players: string[]): void {
+        runs += 1;
+        seedRun({ instanceId: `${9_000 + runs}`, activityHash: HASHES[raid], activityDurationSeconds: seconds, completedBy: players });
+    }
+
+    const fastest = (query: Record<string, string> = {}) => respond({ board: 'fastest', ...query });
+    const several = (...raids: string[]) => fastest({ raids: raids.join(',') });
+    const xCache = (response: Response) => response.headers.get('X-Cache');
+
+    /** Each board's rows as "rank player seconds". */
+    async function rows(response: Response): Promise<Record<string, string[]>> {
+        const body: FastestBody = await response.json();
+        return Object.fromEntries(Object.entries(body.leaderboards).map(([raid, { entries }]) => [
+            raid,
+            entries.map((e) => `${e.rank} ${e.membershipId} ${e.clearTimeSeconds}`),
+        ]));
+    }
+
+    /** Lets every waiting background refresh run: more event-loop turns than there are raids. */
+    async function refreshesDone(): Promise<void> {
+        for (let i = 0; i < 40; i++) await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    /** Caches a board for each raid and lets it go stale. */
+    async function cacheThenAge(...raids: Raid[]): Promise<void> {
+        for (const raid of raids) await several(raid);
+        vi.advanceTimersByTime(STALE_MS);
+    }
+
+    /** Makes a stale raid's refresh fail, by closing the database under it. */
+    async function failRefresh(raid: Raid): Promise<void> {
+        await withDbQuiesced(async () => {
+            expect(xCache(await several(raid))).toBe('STALE');
+            await refreshesDone();
+        });
+    }
+
+    describe('the boards', () => {
+        beforeEach(() => {
+            clear(A, 1_500, 'ann', 'bob');
+            clear(A, 1_600, 'cat');
+            clear(A, 1_900, 'ann');
+            clear(B, 2_000, 'dan');
+        });
+
+        it('are each raid\'s own, in the order asked for, with tied players sharing a rank', async () => {
+            const response = await several(B, C, A);
+            const body: FastestBody = await response.clone().json();
+
+            expect(body).toMatchObject({ board: 'fastest', mode: 'individual', hours: 24 });
+            expect(body.raidKeys).toEqual([B, C, A]);
+            expect(Object.keys(body.leaderboards)).toEqual([B, C, A]);
+            expect(body.leaderboards[B].raidName).toBe("Salvation's Edge");
+            expect(await rows(response)).toEqual({
+                [B]: ['1 dan 2000'],
+                [C]: [],
+                [A]: ['1 ann 1500', '1 bob 1500', '3 cat 1600'],
+            });
+        });
+
+        it('hold at most `limit` rows each, and a bigger limit still finds the rest', async () => {
+            expect(await rows(await fastest({ raids: `${A},${B}`, limit: '2' }))).toEqual({
+                [A]: ['1 ann 1500', '1 bob 1500'],
+                [B]: ['1 dan 2000'],
+            });
+            expect((await rows(await fastest({ raids: `${A},${B}`, limit: '3' })))[A]).toHaveLength(3);
+        });
+
+        it('are in the site\'s raid order when every raid is asked for, whatever order they are named in', async () => {
+            const everyRaid: FastestBody = await (await fastest()).json();
+            expect(Object.keys(everyRaid.leaderboards)).toEqual([
+                'pantheon_insurrection_prime_revolutionary',
+                'pantheon_calus_resplendent',
+                'the_desert_perpetual',
+                'salvations_edge',
+                'crotas_end',
+                'root_of_nightmares',
+                'kings_fall',
+                'vow_of_the_disciple',
+                'vault_of_glass',
+                'deep_stone_crypt',
+                'garden_of_salvation',
+                'last_wish',
+                'pantheon_morgeth_surpassing',
+            ]);
+
+            const named: FastestBody = await (await several(...[...everyRaid.raidKeys].reverse())).json();
+            expect(named).toEqual(everyRaid);
+        });
+
+        it('leave out only the raids with no version at the Difficulty', async () => {
+            const response = await fastest({ raids: 'vault_of_glass,deep_stone_crypt,kings_fall', difficulty: 'master' });
+
+            expect(await rows(response)).toEqual({ vault_of_glass: [], kings_fall: [] });
+        });
+    });
+
+    it('uses a board one raid already has, and answers a repeat from the cache', async () => {
+        clear(A, 1_800, 'slow');
+        await several(A);
+        clear(A, 1_200, 'quick');
+        clear(B, 1_300, 'other');
+
+        const first = await several(A, B);
+        // A's board is the one cached before the quicker run was stored, so A wasn't queried again.
+        expect(await rows(first)).toEqual({ [A]: ['1 slow 1800'], [B]: ['1 other 1300'] });
+
+        clear(B, 1_100, 'later');
+        const repeat = await several(A, B);
+        expect(xCache(repeat)).toBe('HIT');
+        expect(await rows(repeat)).toEqual({ [A]: ['1 slow 1800'], [B]: ['1 other 1300'] });
+        expect(xCache(await several(B))).toBe('HIT');
+    });
+
+    describe('X-Cache', () => {
+        it('is MISS when a raid had to be computed, even beside one whose refresh failed', async () => {
+            await cacheThenAge(A);
+            await failRefresh(A);
+
+            expect(xCache(await several(A, B))).toBe('MISS');
+        });
+
+        it('is STALE-ERROR when a refresh failed, even beside one that is only stale', async () => {
+            await cacheThenAge(A, B);
+            await failRefresh(A);
+
+            expect(xCache(await several(B, A))).toBe('STALE-ERROR');
+        });
+
+        it('is STALE when a raid is stale, even beside a fresh one, and HIT once it has refreshed', async () => {
+            await cacheThenAge(A);
+            await several(B);
+
+            expect(xCache(await several(B, A))).toBe('STALE');
+            await refreshesDone();
+            expect(xCache(await several(B, A))).toBe('HIT');
+        });
+    });
+
+    it('with every raid stale, answers before refreshing any of them', async () => {
+        clear(A, 1_800, 'slow');
+        await fastest();
+        vi.advanceTimersByTime(STALE_MS);
+        clear(A, 1_200, 'quick');
+        const prepare = vi.spyOn(testDb(), 'prepare');
+
+        const response = await fastest();
+
+        expect(prepare).not.toHaveBeenCalled();
+        expect(xCache(response)).toBe('STALE');
+        expect((await rows(response))[A]).toEqual(['1 slow 1800']);
+
+        await refreshesDone();
+        const refreshed = await fastest();
+        expect(xCache(refreshed)).toBe('HIT');
+        expect((await rows(refreshed))[A]).toEqual(['1 quick 1200', '2 slow 1800']);
+    });
+
+    it('with some raids stale and others missing, queries only the missing ones before answering', async () => {
+        clear(A, 1_800, 'slow');
+        await cacheThenAge(A);
+        clear(A, 1_200, 'quick');
+        clear(B, 1_300, 'other');
+        const prepare = vi.spyOn(testDb(), 'prepare');
+
+        const response = await several(A, B, C);
+
+        // One statement per missing raid: B and C.
+        expect(prepare).toHaveBeenCalledTimes(2);
+        expect(xCache(response)).toBe('MISS');
+        const boards = await rows(response);
+        expect(boards).toEqual({ [A]: ['1 slow 1800'], [B]: ['1 other 1300'], [C]: [] });
+        expect(Object.keys(boards)).toEqual([A, B, C]);
+    });
+
+    it('with nothing cached, lets other requests run between one raid\'s query and the next', async () => {
+        const prepare = vi.spyOn(testDb(), 'prepare');
+        const statementsAtEachTurn: number[] = [];
+
+        const answer = several(A, B, C);
+        for (let i = 0; i < 3; i++) {
+            await new Promise((resolve) => setImmediate(resolve));
+            statementsAtEachTurn.push(prepare.mock.calls.length);
+        }
+        await answer;
+
+        expect(statementsAtEachTurn).toEqual([1, 2, 3]);
+    });
+
+    it.each<[string, string[]]>([
+        ['one raid', [A]],
+        ['several raids', [A, B]],
+        ['all raids', []],
+    ])('for %s, answers with no boards when the database is closed and nothing is cached', async (_label, raids) => {
+        const response = await withDbQuiesced(() => several(...raids));
+
+        expect(await response.json()).toEqual({
+            board: 'fastest',
+            mode: 'individual',
+            hours: 24,
+            raidKeys: raids,
+            leaderboards: {},
+            maintenance: true,
+        });
     });
 });

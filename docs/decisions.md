@@ -1058,6 +1058,14 @@ selection at once. Page requests no longer run that function; the maintenance sn
 - *A map of player objects.* It took 215-285 ms to add up 12 or 13 raids at 720h, on every request.
   Players are numbered once per entry instead, and the totals are typed arrays.
 
+### Requests that wait
+
+Requests that arrive while the totals they need are being added up all get that one result. If it fails
+they all get the error, so the maintenance snapshot while the database is closed: none of them gets boards
+too old to serve, and none starts the work again. This is how the shared cache works, so it holds for
+Fastest Clears and raid stats too. Totals of different windows or filters are added up one at a time in
+each web worker, so a request with nothing cached also waits for those ahead of it.
+
 ### Names
 
 A board shows the player's Bungie name, or the name on their latest counted run in the selected raids,
@@ -1096,6 +1104,8 @@ entries assume about twice these times.
 | Players / player-and-raid rows | 40,349 / 70,596 | 109,988 / 258,748 |
 | Memory per entry | 3.2 MB | 8.8 MB |
 | Per Raid answer for all 13 raids, cached | 5-7 ms | 14-19 ms |
+
+All 160 possible entries together, every window with every filter set, held about 47 MB per web worker.
 
 Players, order, ranks, names and membership types were identical in every case compared: 1, 2, 12 and 13
 raids unfiltered at both windows, and 2, 12 and 13 raids at 720h under Master, Normal, trio, any lowman,

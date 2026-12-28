@@ -67,9 +67,9 @@ export function topFullClears(totals: FullClearTotals, raidKeys: readonly Totals
 
     const isBefore = (a: number, b: number): boolean => {
         const lead = completions[a] - completions[b] || lastClearAt[b] - lastClearAt[a];
-        if (lead !== 0) return lead > 0;
-        // Stryker disable next-line EqualityOperator: two players never share an id
-        return ids[a] < ids[b];
+        return lead > 0 || (lead === 0 &&
+            // Stryker disable next-line EqualityOperator: two players never share an id
+            ids[a] < ids[b]);
     };
 
     // Insertion into a short sorted list: nearly every player is behind its last place and stops there,

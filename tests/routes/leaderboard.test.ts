@@ -16,7 +16,7 @@ import { DP_EPIC, DP_NORMAL, NON_RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../he
  * requested Difficulty has no board at all, while one that has a version but no clears keeps an
  * empty board (decision 6). The SWR cache is per process, so it is emptied before every test.
  *
- * The `hours` and `limit` values the route accepts are covered at the end of the file.
+ * The `hours`, `limit`, player filter and `raids` values the route accepts are covered after that.
  */
 
 /** Every raid with a Master version, written out from the manifest labels. */
@@ -218,14 +218,86 @@ describe.each<Board>(['fullClears', 'fastest'])('GET /api/leaderboard?hours= on 
 });
 
 describe('GET /api/leaderboard?limit=', () => {
-    it.each(['xyz', '1.5', '50abc', '0', '501'])('refuses limit=%s', async (limit) => {
+    it.each(['xyz', '1.5', '50abc', '0', '101', '500'])('refuses limit=%s', async (limit) => {
         const response = await request({ limit });
 
         expect(response.status).toBe(400);
-        expect(await response.json()).toEqual({ error: 'limit must be between 1 and 500' });
+        expect(await response.json()).toEqual({ error: 'limit must be between 1 and 100' });
     });
 
-    it.each(['1', '500'])('accepts limit=%s', async (limit) => {
+    it.each(['1', '100'])('accepts limit=%s', async (limit) => {
         expect((await request({ limit })).status).toBe(200);
+    });
+});
+
+/** The route answers for the page's Players choices and no others. The values are written out here, not imported. */
+describe.each<Board>(['fullClears', 'fastest'])('the player filters on the %s board', (board) => {
+    const EXACT_ERROR = 'exactPlayers must be one of 1, 2, 3';
+    const MAX_ERROR = 'maxPlayers must be 3';
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    /** One run per fireteam size, 1 to 4, each cleared by a player named after it. */
+    function seedOneRunPerSize(): void {
+        ['solo', 'duo', 'trio', 'four'].forEach((player, index) => {
+            seedRun({ instanceId: String(index + 1), completedBy: [player], uniquePlayerCount: index + 1 });
+        });
+    }
+
+    it.each<[Record<string, string>, string]>([
+        ...['0', '4', '6', 'abc', '2abc', '2.5', '   '].map((exactPlayers): [Record<string, string>, string] => [{ exactPlayers }, EXACT_ERROR]),
+        ...['1', '2', '4', 'abc', '   '].map((maxPlayers): [Record<string, string>, string] => [{ maxPlayers }, MAX_ERROR]),
+        // A valid value beside it doesn't excuse an invalid one.
+        [{ exactPlayers: '2', maxPlayers: '4' }, MAX_ERROR],
+        [{ exactPlayers: '4', maxPlayers: '3' }, EXACT_ERROR],
+    ])('refuses %j, naming the values it accepts, and computes nothing', async (query, error) => {
+        const prepare = vi.spyOn(testDb(), 'prepare');
+
+        const response = await request(perRaid(board, query));
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error });
+        // The cache only ever stores what a query returned, so no query means nothing cached.
+        expect(prepare).not.toHaveBeenCalled();
+
+        // The control: the same board with no player filter does reach the database.
+        await respond(perRaid(board));
+        expect(prepare).toHaveBeenCalled();
+    });
+
+    it.each<[Record<string, string>, string[]]>([
+        [{ exactPlayers: '1' }, ['solo']],
+        [{ exactPlayers: '2' }, ['duo']],
+        [{ exactPlayers: '3' }, ['trio']],
+        [{ maxPlayers: '3' }, ['duo', 'solo', 'trio']],
+        // Both valid: the exact size wins.
+        [{ exactPlayers: '2', maxPlayers: '3' }, ['duo']],
+        // An empty value is a missing one.
+        [{ exactPlayers: '' }, ['duo', 'four', 'solo', 'trio']],
+        [{ maxPlayers: '' }, ['duo', 'four', 'solo', 'trio']],
+        [{ exactPlayers: '', maxPlayers: '3' }, ['duo', 'solo', 'trio']],
+    ])('%j counts the runs of that fireteam size', async (query, players) => {
+        seedOneRunPerSize();
+
+        expect(playersOn(await get(perRaid(board, query)))).toEqual(players);
+    });
+});
+
+describe.each<Board>(['fullClears', 'fastest'])('a raid named more than once on the %s board', (board) => {
+    const raids = (count: number) => ({ raids: Array(count).fill('vault_of_glass').join(',') });
+
+    // 13 is how many raids there are, so counting repeats would read it as all of them.
+    it.each([2, 13])('named %i times, answers as if named once', async (count) => {
+        seedRun({ instanceId: '1', completedBy: ['glass'], activityHash: VOG_NORMAL });
+        seedRun({ instanceId: '2', completedBy: ['edge'] });
+        const once = await get(perRaid(board, raids(1)));
+        expect(playersOn(once)).toEqual(['glass']);
+
+        const repeated = await respond(perRaid(board, raids(count)));
+
+        expect(await repeated.json()).toEqual(once);
+        expect(repeated.headers.get('X-Cache')).toBe('HIT');
     });
 });

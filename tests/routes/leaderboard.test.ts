@@ -6,7 +6,7 @@ import { generateMaintenanceSnapshots } from '@/lib/maintenance/snapshots';
 import { resetTestDb, testDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
 import { backgroundWorkDone, turn } from '../helpers/event-loop';
-import { seedRun } from '../helpers/seed';
+import { seedPlayer, seedRun } from '../helpers/seed';
 import { DP_EPIC, DP_NORMAL, NON_RAID_HASH, RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../helpers/pgcr-builder';
 
 /**
@@ -797,6 +797,45 @@ describe('Full Clears boards share one set of totals', () => {
                 expect(xCache(response)).toBeNull();
                 expect(await response.json()).toMatchObject({ maintenance: true, requestedHours: 24 });
             }
+        });
+
+        /**
+         * Two hundred players with 5 clears each keep `traveler`, with 4, off the all-raids board, and 100
+         * of them with 3 keep `traveler`, with 2, off each raid's own. Over those two raids `traveler` leads.
+         */
+        function seedLeaderOfTwoRaidsOnly(): void {
+            const hundred = (name: string) => Array.from({ length: 100 }, (_, i) => `${name}${i}`);
+            let id = 100;
+            const clears = (count: number, activityHash: number, completedBy: string[]) => {
+                for (let i = 0; i < count; i++) seedRun({ instanceId: `${id++}`, activityHash, completedBy });
+            };
+            clears(3, VOG_NORMAL, hundred('glass'));
+            clears(3, RAID_HASH, hundred('edge'));
+            clears(2, DP_NORMAL, [...hundred('glass'), ...hundred('edge')]);
+            clears(2, VOG_NORMAL, ['traveler']);
+            clears(2, RAID_HASH, ['traveler']);
+            seedPlayer('traveler', 'Traveler', 42);
+        }
+
+        it('a combination with a player no cached board names gets the snapshot, and its own board once it is open', async () => {
+            seedLeaderOfTwoRaidsOnly();
+            generateMaintenanceSnapshots();
+            const combination = { raids: 'vault_of_glass,salvations_edge' };
+            await respond({});
+
+            await withDbQuiesced(async () => {
+                // The control: the totals are there, and the boards named with them are served.
+                expect(xCache(await respond({}))).toBe('HIT');
+                const response = await respond(combination);
+                expect(xCache(response)).toBeNull();
+                expect(await response.json()).toMatchObject({ maintenance: true, requestedMode: 'aggregate' });
+            });
+
+            const response = await respond(combination);
+            expect(xCache(response)).toBe('HIT');
+            expect((await response.json()).entries[0]).toMatchObject({
+                membershipId: 'traveler', displayName: 'Traveler#0042', completions: 4, rank: 1,
+            });
         });
     });
 });

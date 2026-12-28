@@ -488,9 +488,11 @@ function combinedState(states: CacheState[]): CacheState {
  * its own `fastest-` key prefix so the two boards can never be served for each other. There is one
  * entry per raid, and every selection, one raid to all of them, is put together from those.
  *
- * Raids with nothing usable cached are computed first, yielding between them so the synchronous
- * queries don't hold the event loop in one burst. The cached ones are read after, without a pause:
- * a stale read queues a refresh for the next turn, and yielding then would wait for it.
+ * Raids with nothing usable cached are computed first, yielding only between one query and the next,
+ * so the synchronous queries don't hold the event loop in one burst. What is missing is looked up
+ * again around every yield: entries can expire while others are computed, and another request can
+ * fill one. The cached ones are read after, without a pause. A yield also lets queued refreshes run,
+ * so an answer with no more queries to make never yields.
  *
  * The warmer does not call this (#130): measure the cold path in prod before warming it.
  */
@@ -508,10 +510,13 @@ async function getFastestResponse(
         runFastestClearRows(req.hours, raidKey, MAX_LEADERBOARD_ROWS, req.filters),
     );
 
-    const missing = raidKeys.filter((raidKey) => !hasUsableEntry(keyFor(raidKey), band));
-    for (const raidKey of missing) {
-        results.set(raidKey, await read(raidKey));
-        await yieldTick();
+    const nextMissing = () =>
+        raidKeys.find((raidKey) => !results.has(raidKey) && !hasUsableEntry(keyFor(raidKey), band));
+    let missing = nextMissing();
+    while (missing) {
+        results.set(missing, await read(missing));
+        if (nextMissing()) await yieldTick();
+        missing = nextMissing();
     }
     for (const raidKey of raidKeys) {
         if (!results.has(raidKey)) results.set(raidKey, await read(raidKey));

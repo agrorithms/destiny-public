@@ -24,7 +24,7 @@ import { getDb } from '../db';
 import { CLEAR_TIME, COMPLETION, buildRaidFilterClause, type RaidFilters } from '../db/queries';
 import { getAllRaidDefinitions, getRaidKeysWithDifficulty } from '../bungie/manifest';
 import { envSeconds, envMs } from '../env';
-import { getOrCompute, hasUsableEntry, type CacheState, type SwrOptions } from './swr-cache';
+import { getOrCompute, hasUsableEntry, type CacheState } from './swr-cache';
 
 type SqlParam = string | number;
 
@@ -316,8 +316,9 @@ const yieldTick = (): Promise<void> => new Promise((resolve) => setImmediate(res
 /** Computes the 13-board individual payload, yielding between raids so the
  *  synchronous queries don't monopolize the event loop in one burst. */
 async function computeIndividualAll(
+    hours: number,
     raidKeys: string[],
-    runRaid: (raidKey: string) => LeaderboardResponseEntry[],
+    filters?: RaidFilters,
 ): Promise<Record<string, IndividualLeaderboard>> {
     const allRaids = getAllRaidDefinitions();
     const boards: Record<string, IndividualLeaderboard> = {};
@@ -325,7 +326,7 @@ async function computeIndividualAll(
         boards[raidKey] = {
             raidKey,
             raidName: allRaids[raidKey]?.name || raidKey,
-            entries: runRaid(raidKey),
+            entries: runLeaderboardRows(hours, [raidKey], MAX_LEADERBOARD_ROWS, filters),
         };
         await yieldTick();
     }
@@ -403,7 +404,6 @@ export function filterKeySuffix(filters?: RaidFilters): string {
 export async function getLeaderboardResponse(request: LeaderboardRequest): Promise<LeaderboardResult> {
     const allRaids = getAllRaidDefinitions();
     const band = leaderboardCacheBand(request.hours);
-    const swr = { freshMs: band.freshMs, staleMs: band.staleMs, negativeMs: band.negativeMs };
 
     // Under a Difficulty, a raid with no version at it has no board at all (#41, decision 6),
     // and the response's raidKeys say so. A raid with the version but no clears in the window
@@ -423,14 +423,14 @@ export async function getLeaderboardResponse(request: LeaderboardRequest): Promi
     const fSuffix = filterKeySuffix(req.filters);
 
     if (req.board === 'fastest') {
-        return getFastestResponse(req, isAll ? allKeys : req.raidKeys, fSuffix, band, swr);
+        return getFastestResponse(req, isAll ? allKeys : req.raidKeys, band);
     }
 
     // Single raid — ranking is mode-agnostic; cache once, wrap per request mode.
     if (!isAll && sortedSelected.length === 1) {
         const raidKey = sortedSelected[0];
         const key = `single|${req.hours}|${raidKey}|fc1${fSuffix}`;
-        const { value, state } = await getOrCompute(key, swr, () =>
+        const { value, state } = await getOrCompute(key, band, () =>
             runLeaderboardRows(req.hours, [raidKey], MAX_LEADERBOARD_ROWS, req.filters),
         );
         const entries = value.slice(0, req.limit);
@@ -446,13 +446,13 @@ export async function getLeaderboardResponse(request: LeaderboardRequest): Promi
     if (isAll) {
         if (req.mode === 'individual') {
             const key = `individual|${req.hours}||fc1${fSuffix}`;
-            const { value, state } = await getOrCompute(key, swr, () =>
-                computeIndividualAll(allKeys, (raidKey) => runLeaderboardRows(req.hours, [raidKey], MAX_LEADERBOARD_ROWS, req.filters)),
+            const { value, state } = await getOrCompute(key, band, () =>
+                computeIndividualAll(req.hours, allKeys, req.filters),
             );
             return { body: individualBody(req.hours, allKeys, sliceBoards(value, req.limit)), state, band };
         }
         const key = `aggregate|${req.hours}||fc1${fSuffix}`;
-        const { value, state } = await getOrCompute(key, swr, () =>
+        const { value, state } = await getOrCompute(key, band, () =>
             runLeaderboardRows(req.hours, [], MAX_LEADERBOARD_ROWS, req.filters),
         );
         return { body: aggregateBody(req.hours, allKeys, value.slice(0, req.limit)), state, band };
@@ -497,27 +497,24 @@ function combinedState(states: CacheState[]): CacheState {
 async function getFastestResponse(
     req: LeaderboardRequest,
     raidKeys: string[],
-    fSuffix: string,
     band: CacheBand,
-    swr: SwrOptions,
 ): Promise<LeaderboardResult> {
     const allRaids = getAllRaidDefinitions();
+    const fSuffix = filterKeySuffix(req.filters);
     const results = new Map<string, { value: FastestClearEntry[]; state: CacheState }>();
     const keyFor = (raidKey: string) => `fastest-single|${req.hours}|${raidKey}${fSuffix}`;
-    const read = async (raidKey: string) => {
-        const result = await getOrCompute(keyFor(raidKey), swr, () =>
-            runFastestClearRows(req.hours, raidKey, MAX_LEADERBOARD_ROWS, req.filters),
-        );
-        results.set(raidKey, result);
-    };
+    // Doesn't touch `results`: a queued refresh would keep every board in it in memory while it waits.
+    const read = (raidKey: string) => getOrCompute(keyFor(raidKey), band, () =>
+        runFastestClearRows(req.hours, raidKey, MAX_LEADERBOARD_ROWS, req.filters),
+    );
 
-    const missing = raidKeys.filter((raidKey) => !hasUsableEntry(keyFor(raidKey), swr));
+    const missing = raidKeys.filter((raidKey) => !hasUsableEntry(keyFor(raidKey), band));
     for (const raidKey of missing) {
-        await read(raidKey);
+        results.set(raidKey, await read(raidKey));
         await yieldTick();
     }
     for (const raidKey of raidKeys) {
-        if (!results.has(raidKey)) await read(raidKey);
+        if (!results.has(raidKey)) results.set(raidKey, await read(raidKey));
     }
 
     // Filled in the selection's order, whichever were read first: it is the order the page shows.

@@ -1036,3 +1036,75 @@ step 4 on the box and record it here.
   took 1.6 s.
 - The file grew from 1,528 MB to 1,619 MB.
 - Search times, before and after, are in `docs/progress/309-indexed-player-search.md`.
+
+## 2026-12-28 — Every Full Clears board of a window is added up from one cached set of totals (#9047)
+
+Full Clears used to cache a board for each raid, one for all raids together, and one Per Raid answer.
+Any other selection of raids ran its query on every request. Now there is one cache entry per window
+and filter set, holding every player's Completions of each raid and when the latest one ended. Every
+board is added up from it: one raid, any combination, all raids, together or Per Raid.
+
+**Why adding up is exact.** A run belongs to one raid, so counts add and the latest end time is the
+maximum. Ranking is as before: most Completions, then the earlier latest clear, then membership id.
+`tests/db/full-clear-totals.test.ts` holds the boards to `runLeaderboardRows`, which queries a whole
+selection at once. Page requests no longer run that function; the maintenance snapshot and
+`scripts/db-stats.ts` still do.
+
+**Rejected:**
+
+- *Caching each combination.* There are over 8,000 per window, so most requests would still miss.
+- *One entry per raid.* A cold single-raid board would be faster, but the raids' ages would differ,
+  players couldn't share one numbering, and there would be many more entries.
+- *A map of player objects.* It took 215-285 ms to add up 12 or 13 raids at 720h, on every request.
+  Players are numbered once per entry instead, and the totals are typed arrays.
+
+### Names
+
+A board shows the player's Bungie name, or the name on their latest counted run in the selected raids,
+and always that run's membership type. Which run that is depends on the selection, and it matters: of
+109,988 players in one 720h window, 1,959 had more than one membership type and 403 more than one name.
+
+- The build looks up the names on the first 100 places of the all-raids board and of each raid's own.
+  Those boards then need no database, so they are still served while it is closed.
+- Another combination's names are looked up when it is first asked for, and kept with the entry. While
+  the database is closed, a combination with a name missing gets the maintenance snapshot, as before.
+- Cleanup can delete a run between the build and that lookup. It goes by when a run started, and the
+  boards by when it ended, so at 720h a player's only run can be deleted while cached totals still count
+  it. The player's own row is used then. If there is none, the player is left out and the other ranks stay.
+
+The all-raids board also counts runs stored with no raid key, as it always has, so the totals keep those
+as a group of their own. A key that is set but is in no raid definition is not counted: a backup of 1.18M
+runs held neither kind. Renaming a raid key therefore needs its stored runs updated too.
+
+### Measurements
+
+A copy of the 2026-12-23 backup, better-sqlite3, x86 under WSL2, warm, no filters, with the window ending
+at the backup's newest run. "Whole query" is `runLeaderboardRows`. Prod's ARM box was not measured; earlier
+entries assume about twice these times.
+
+| 720h | Added up from the totals | Whole query |
+|---|---|---|
+| 1 raid (Last Wish) | 1.5-1.7 ms | 267-292 ms |
+| 2 raids | 3.1-5.3 ms | 936-1,017 ms |
+| 12 raids | 4.0-6.3 ms | 2.7-2.8 s |
+| 13 raids | 4.4-7.1 ms | 2.9 s |
+
+| | 168h | 720h |
+|---|---|---|
+| Building the totals, names included | 215-263 ms | 1.17-1.21 s |
+| Longest the build held the event loop | 47 ms | 242 ms |
+| Players / player-and-raid rows | 40,349 / 70,596 | 109,988 / 258,748 |
+| Memory per entry | 3.2 MB | 8.8 MB |
+| Per Raid answer for all 13 raids, cached | 5-7 ms | 14-19 ms |
+
+Players, order, ranks, names and membership types were identical in every case compared: 1, 2, 12 and 13
+raids unfiltered at both windows, and 2, 12 and 13 raids at 720h under Master, Normal, trio, any lowman,
+and Normal with any lowman. With a filter, the 720h build took 0.6-1.2 s.
+
+**Accepted cost:** a single-raid 720h board with nothing cached now waits for all 13 raids, about 1.2 s
+where its own query takes about 0.3 s. Every other board of that window is then ready. The warmer keeps
+7 and 30 days ready with one request each, on the one web worker that runs it.
+
+The per-raid query pins `pgcrs` as the outer table with `CROSS JOIN`, as `runLeaderboardRows` does
+(2026-11-24). With no statistics the raid key alone already gives that order, so
+`tests/db/leaderboard-join-order.test.ts` also checks it under statistics that favour `pgcr_players`.

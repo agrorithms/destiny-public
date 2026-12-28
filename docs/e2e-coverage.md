@@ -31,6 +31,7 @@ Playwright flows:
 - The `/gos10k` tabs — each tab's panels, the range and the tab surviving each other, and the strip at phone width
 - The leaderboard's Fastest Clears tab — `?board=fastest` and the tab switches held in the URL, the View toggle hidden with a stored Total Clears preference kept, the `board=fastest` request rendering one board per raid ranked by Clear Time, the Clear Time's raid.report link and its date tooltip on hover and keyboard focus, and the strip at phone width
 - The leaderboard's Difficulty dropdown — All / Normal / Master / Epic on both tabs, the `difficulty=` request with its answer on screen, a raid with no version at the chosen Difficulty losing its card while one with the version but no clears keeps its empty card, the choice surviving a reload with a stored pre-Epic value still loading and an unreadable one read as All, and the cards at phone width
+- The leaderboard's Players dropdown — All / Solo / Duo / Trio / Any Lowman on both tabs, each choice's request carrying its own `exactPlayers` or `maxPlayers` and answered with boards rather than an error, and the choice surviving a reload
 - The `/active-sessions` raid sections' fixed order — the raid list's order whatever their fireteam counts, an unlisted raid key last, and two raids sharing a display name kept apart
 - The `/active-sessions` list view — List as the default, the List | Tiles toggle's tooltips, pressed state and choice surviving a reload, rows titled after the Fireteam Leader with player count and elapsed time in the API's order, the tracked-player fallback, and the toggle and a row at phone width
 - The `/active-sessions` expandable rows — a click anywhere on a row toggling it with the chevron following, the chevron from the keyboard, the title link navigating without toggling, several rows open at once, an open row kept open across Refresh, across a maintenance response and across a Roster that grows, a fireteam of one with no chevron and nothing to open, and an open row of full-length names at phone width
@@ -3531,3 +3532,20 @@ request 404.
 ### What is still NOT covered
 
 - The three routes with no limit, over HTTP: `tests/middleware.test.ts` covers them.
+
+## 2026-12-28 — #9049 the leaderboard's Players dropdown
+
+`e2e/leaderboard-players.spec.ts` — three specs. On each tab, every choice sends its own `exactPlayers` or
+`maxPlayers`, gets a 200 and shows boards with no error; and a stored Any Lowman survives a reload. The page
+and the API read one list of choices, and the API refuses any other value, so an option that sent the wrong
+one would now show an error. Which runs each choice counts, and the refusals, are
+`tests/routes/leaderboard.test.ts`'s.
+
+**Bite proof.** The page behaves as before, so there was no red run. Two deliberate breaks went into one
+build and were reverted: Duo asking for 4 players failed both tab specs, and Any Lowman missing from the
+stored values the page accepts failed the reload spec.
+
+### What is still NOT covered
+
+- Fastest Clears for several raids chosen in the raid picker: how the server puts those boards together is
+  covered by the route tests only.

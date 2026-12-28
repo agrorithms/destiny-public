@@ -138,6 +138,49 @@ describe('an entry that gets too old to serve while its refresh is waiting', () 
     });
 });
 
+describe('requests that arrive while the value they need is being computed', () => {
+    const opts = { freshMs: 1_000, staleMs: 10_000 };
+    let computes: number;
+
+    beforeEach(() => {
+        computes = 0;
+        vi.useFakeTimers({ toFake: ['Date'] });
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** Three requests for one entry at once. The compute takes a turn, then ends as `finish` says. */
+    function threeAtOnce(finish: () => string) {
+        const compute = async () => {
+            computes += 1;
+            await turn();
+            return finish();
+        };
+        return Promise.allSettled([1, 2, 3].map(() => getOrCompute('board', opts, compute)));
+    }
+    const failing = () => { throw new Error('the database is closed'); };
+    const failed = { status: 'rejected', reason: new Error('the database is closed') };
+
+    it('share the value of the one compute', async () => {
+        const answered = { status: 'fulfilled', value: { value: 'new', state: 'miss' } };
+
+        expect(await threeAtOnce(() => 'new')).toEqual([answered, answered, answered]);
+        expect(computes).toBe(1);
+    });
+
+    it('all get its error when it fails, and none of them computes again', async () => {
+        expect(await threeAtOnce(failing)).toEqual([failed, failed, failed]);
+        expect(computes).toBe(1);
+    });
+
+    it('all get its error when it fails, not the old value that was too old to serve', async () => {
+        await getOrCompute('board', opts, () => 'old');
+        vi.advanceTimersByTime(opts.staleMs + 1);
+
+        expect(await threeAtOnce(failing)).toEqual([failed, failed, failed]);
+        expect(computes).toBe(1);
+    });
+});
+
 describe('how many entries are kept', () => {
     const opts = { freshMs: 60_000, staleMs: 60_000 };
     const read = (n: number) => getOrCompute(`entry ${n}`, opts, () => n);

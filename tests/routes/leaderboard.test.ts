@@ -779,5 +779,24 @@ describe('Full Clears boards share one set of totals', () => {
                 }
             });
         });
+
+        it('if it closes partway through adding up, every request waiting gets the snapshot, not boards too old to serve', async () => {
+            generateMaintenanceSnapshots();
+            await respond({});
+            vi.advanceTimersByTime(TOO_OLD_MS);
+            const prepare = vi.spyOn(testDb(), 'prepare');
+
+            const waiting = [respond({}), respond({ raids: 'vault_of_glass,salvations_edge' })];
+            await turn();
+            // The control: some raids were read, and some are left.
+            expect(prepare.mock.calls.length).toBeGreaterThan(0);
+            expect(prepare.mock.calls.length).toBeLessThan(BUILD_STATEMENTS);
+
+            const responses = await withDbQuiesced(() => Promise.all(waiting));
+            for (const response of responses) {
+                expect(xCache(response)).toBeNull();
+                expect(await response.json()).toMatchObject({ maintenance: true, requestedHours: 24 });
+            }
+        });
     });
 });

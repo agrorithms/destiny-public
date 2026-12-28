@@ -11,11 +11,10 @@
  * Refreshes run sequentially with a short stagger, and the totals pause between
  * raids, so the synchronous SQLite queries don't stall the event loop in one burst.
  */
+import { sleep } from '../utils/helpers';
 import { getLeaderboardResponse, MAX_LEADERBOARD_ROWS, WARM_WINDOWS } from './leaderboard-cache';
 
 const GLOBAL_KEY = '__destinyFarmFinderLeaderboardWarmer__';
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function staggerMs(): number {
     const parsed = parseInt(process.env.WARMER_STAGGER_MS || '', 10);

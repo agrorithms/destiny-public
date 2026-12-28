@@ -16,8 +16,9 @@ import { resetTestDb, testDb } from '../helpers/db';
  * `CROSS JOIN` to `JOIN` turns it red. A database with no statistics, like this one, already
  * plans the unpinned statement `SCAN pp` first.
  *
- * The per-raid totals the site's Full Clears boards are added up from are pinned the same way, and
- * checked the same way.
+ * The per-raid totals the site's Full Clears boards are added up from are pinned the same way. With no
+ * statistics their raid key alone puts `pgcrs` first, so for that statement only the case with invented
+ * statistics fails without the pin.
  */
 
 /** The first plan row that reads table alias `alias`, by its position in the plan. */
@@ -79,8 +80,7 @@ describe('the per-raid Full Clears totals join order', () => {
         expectPgcrsReadFirst(['salvations_edge', 0, ...filterParams]);
     });
 
-    // With no statistics the raid key alone puts pgcrs first, so the tests above pass unpinned too.
-    // These invented ones make pgcr_players look tiny: only `CROSS JOIN` keeps the order here.
+    // These invented statistics make pgcr_players look tiny: only `CROSS JOIN` keeps the order here.
     it('reads pgcrs before pgcr_players even when the statistics favour pgcr_players', () => {
         const db = testDb();
         db.exec('ANALYZE');

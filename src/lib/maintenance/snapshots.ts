@@ -25,8 +25,9 @@ function buildEnvelope<T>(data: T): MaintenanceSnapshotEnvelope<T> {
     };
 }
 
-// Reuses the live leaderboard runner so the snapshot carries the same shape
-// (including competition ranks) as a normal response.
+// The same shape as a normal response, competition ranks included, but the whole board in one query:
+// the site's own boards are added up from cached totals. tests/db/full-clear-totals.test.ts holds the
+// two equal.
 function buildLeaderboardSnapshot(hours: number = 4, limit: number = 50): LeaderboardSnapshot {
     const allRaids = getAllRaidDefinitions();
     return {

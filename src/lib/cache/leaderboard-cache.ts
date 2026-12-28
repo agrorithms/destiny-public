@@ -18,7 +18,7 @@ import { getAllRaidDefinitions, getRaidKeysWithDifficulty } from '../bungie/mani
 import { envSeconds, envMs } from '../env';
 import { hoursAgo, yieldTick } from '../utils/helpers';
 import { buildFullClearTotals, fullClearEntries } from './full-clear-totals';
-import { competitionRanks, formatDisplayName } from './leaderboard-rows';
+import { competitionRanks, formatDisplayName, type LeaderboardResponseEntry } from './leaderboard-rows';
 import { getOrCompute, hasUsableEntry, type CacheState } from './swr-cache';
 
 type SqlParam = string | number;
@@ -33,14 +33,7 @@ interface LeaderboardDbRow {
     lastClearAt: number;
 }
 
-export interface LeaderboardResponseEntry {
-    membershipId: string;
-    membershipType: number;
-    displayName: string;
-    completions: number;
-    /** Competition rank ("1224"): tied completions share a rank, next rank skips by group size. */
-    rank: number;
-}
+export type { LeaderboardResponseEntry };
 
 export interface IndividualLeaderboard<E = LeaderboardResponseEntry> {
     raidKey: string;

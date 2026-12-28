@@ -10,8 +10,7 @@
 
 import { getClearIdentities, getFullClearTotals, type PlayerIdentity, type RaidFilters } from '../db/queries';
 import { hoursAgo, yieldTick } from '../utils/helpers';
-import type { LeaderboardResponseEntry } from './leaderboard-cache';
-import { competitionRanks, formatDisplayName } from './leaderboard-rows';
+import { competitionRanks, formatDisplayName, type LeaderboardResponseEntry } from './leaderboard-rows';
 
 /** A raid key, or null for the runs stored with none. Only the all-raids board counts those. */
 export type TotalsRaidKey = string | null;

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { turn } from '../../../tests/helpers/event-loop';
 import { __resetSwrCacheForTests, getOrCompute } from './swr-cache';
 
 beforeEach(() => { __resetSwrCacheForTests(); });
@@ -26,9 +27,6 @@ describe('a background refresh that fails', () => {
         expect(await read(() => 'second')).toEqual({ value: 'second', state: 'stale' });
     });
 });
-
-/** One event-loop turn. */
-const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 async function turns(count: number): Promise<void> {
     for (let i = 0; i < count; i++) await turn();

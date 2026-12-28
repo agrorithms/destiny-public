@@ -30,6 +30,10 @@ describe('a background refresh that fails', () => {
 /** One event-loop turn. */
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+async function turns(count: number): Promise<void> {
+    for (let i = 0; i < count; i++) await turn();
+}
+
 // Many entries can go stale together: a leaderboard of every raid reads one entry per raid.
 describe('background refreshes of several stale entries', () => {
     const alwaysStale = { freshMs: -1, staleMs: 60_000 };
@@ -44,18 +48,14 @@ describe('background refreshes of several stale entries', () => {
     /** Reads `key` as stale; its refresh logs the key. */
     const read = (key: string) => getOrCompute(key, alwaysStale, () => { log.push(key); return 'new'; });
 
-    async function turns(count: number): Promise<void> {
-        for (let i = 0; i < count; i++) {
-            await turn();
-            log.push('turn');
-        }
-    }
-
     it('serves every entry before any refresh, then lets other work run between one refresh and the next', async () => {
         for (const key of keys) expect(await read(key)).toEqual({ value: 'old', state: 'stale' });
         expect(log).toEqual([]);
 
-        await turns(6);
+        for (let i = 0; i < 6; i++) {
+            await turn();
+            log.push('turn');
+        }
 
         const refreshing = log.slice(0, log.indexOf('c') + 1);
         expect(refreshing).toEqual(['a', 'turn', 'b', 'turn', 'c']);
@@ -74,7 +74,7 @@ describe('background refreshes of several stale entries', () => {
 
         await turns(8);
 
-        expect(log.filter((entry) => entry !== 'turn')).toEqual(['a starts', 'a ends', 'b']);
+        expect(log).toEqual(['a starts', 'a ends', 'b']);
     });
 
     it('refreshes an entry once, however often it is read while its refresh is waiting or running', async () => {
@@ -91,7 +91,7 @@ describe('background refreshes of several stale entries', () => {
 
         await turns(12);
 
-        expect(log.filter((entry) => entry !== 'turn')).toEqual(['a', 'b starts', 'b ends']);
+        expect(log).toEqual(['a', 'b starts', 'b ends']);
     });
 
     it('refreshes the entries behind one whose refresh failed', async () => {
@@ -110,7 +110,7 @@ describe('background refreshes of several stale entries', () => {
         await read('b');
         await turns(4);
 
-        expect(log.filter((entry) => entry !== 'turn')).toEqual(['a', 'b']);
+        expect(log).toEqual(['a', 'b']);
     });
 });
 
@@ -133,7 +133,7 @@ describe('an entry that gets too old to serve while its refresh is waiting', () 
         expect(await read('late')).toEqual({ value: 'late new', state: 'miss' });
         expect(log).toEqual(['late']);
 
-        for (let i = 0; i < 6; i++) await turn();
+        await turns(6);
         expect(log).toEqual(['late', 'ahead']);
     });
 });

@@ -370,9 +370,12 @@ describe('Fastest Clears for several raids', () => {
         ]));
     }
 
+    /** One event-loop turn. */
+    const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
     /** Lets every waiting background refresh run: more event-loop turns than there are raids. */
     async function refreshesDone(): Promise<void> {
-        for (let i = 0; i < 40; i++) await new Promise((resolve) => setImmediate(resolve));
+        for (let i = 0; i < 40; i++) await turn();
     }
 
     /** Caches a board for each raid and lets it go stale. */
@@ -543,7 +546,7 @@ describe('Fastest Clears for several raids', () => {
 
         const answer = several(A, B, C);
         for (let i = 0; i < 3; i++) {
-            await new Promise((resolve) => setImmediate(resolve));
+            await turn();
             statementsAtEachTurn.push(prepare.mock.calls.length);
         }
         await answer;

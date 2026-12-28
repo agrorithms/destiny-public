@@ -8,9 +8,9 @@
  * 2026-12-28.
  */
 
-import type { RaidFilters } from '../db/queries';
+import { getClearIdentities, getFullClearTotals, type PlayerIdentity, type RaidFilters } from '../db/queries';
 import type { LeaderboardResponseEntry } from './leaderboard-cache';
-import { competitionRanks } from './leaderboard-rows';
+import { competitionRanks, formatDisplayName } from './leaderboard-rows';
 
 /** A raid key, or null for the runs stored with none. Only the all-raids board counts those. */
 export type TotalsRaidKey = string | null;
@@ -89,14 +89,27 @@ export function topFullClears(totals: FullClearTotals, raidKeys: readonly Totals
     }));
 }
 
-/** Totals with what it takes to name the players on their boards. */
+/** Totals with the names of the players on their boards. */
 export interface NamedFullClearTotals extends FullClearTotals {
     filters?: RaidFilters;
+    /** The names looked up so far, by {@link nameKey}. Null is a player with no name left to find. */
+    names: Map<string, PlayerIdentity | null>;
 }
+
+/** A name belongs to the player's latest run in one raid: another selection's latest run can hold another name. */
+function nameKey(player: RankedPlayer): string {
+    return `${player.raidKey}|${player.membershipId}`;
+}
+
+export const yieldTick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * Reads the totals of `raidKeys`, and of the runs stored with no raid key, over the last `hours`, one
  * raid per query with an event-loop turn between them so other requests can run.
+ *
+ * Then it looks up the names on the first `boardRows` places of the boards most asked for: all raids
+ * together and each raid alone. Those need no database afterwards, so they can still be served while it
+ * is closed. Any other selection's names are looked up when it is first asked for.
  */
 export async function buildFullClearTotals(
     hours: number,
@@ -104,16 +117,63 @@ export async function buildFullClearTotals(
     boardRows: number,
     filters?: RaidFilters,
 ): Promise<NamedFullClearTotals> {
-    void hours; void raidKeys; void boardRows;
-    return { ids: [], raids: new Map(), filters };
+    // One cutoff for every raid, though their queries run at different times.
+    const cutoff = Math.floor((Date.now() - hours * 60 * 60 * 1000) / 1000);
+    const allRaids: TotalsRaidKey[] = [...raidKeys, null];
+    const numbers = new Map<string, number>();
+    const numberOf = (membershipId: string): number => {
+        const known = numbers.get(membershipId);
+        if (known !== undefined) return known;
+        numbers.set(membershipId, numbers.size);
+        return numbers.size - 1;
+    };
+
+    const raids = new Map<TotalsRaidKey, RaidTotals>();
+    for (const raidKey of allRaids) {
+        const rows = getFullClearTotals(cutoff, raidKey, filters);
+        raids.set(raidKey, {
+            players: Uint32Array.from(rows, (row) => numberOf(row.membershipId)),
+            completions: Uint32Array.from(rows, (row) => row.completions),
+            lastClearAt: Uint32Array.from(rows, (row) => row.lastClearAt),
+        });
+        await yieldTick();
+    }
+
+    const totals: NamedFullClearTotals = { ids: [...numbers.keys()], raids, filters, names: new Map() };
+    const boards = [allRaids, ...raidKeys.map((raidKey) => [raidKey])];
+    lookUpNames(totals, boards.flatMap((board) => topFullClears(totals, board, boardRows)));
+    return totals;
 }
 
-/** The board for `raidKeys` together: {@link topFullClears}, with names. */
+/** Looks up whichever of `players`' names aren't known yet, in one query, or in none if they all are. */
+function lookUpNames(totals: NamedFullClearTotals, players: RankedPlayer[]): void {
+    const unknown = players.filter((player) => !totals.names.has(nameKey(player)));
+    if (unknown.length === 0) return;
+    getClearIdentities(unknown, totals.filters).forEach((identity, index) => {
+        totals.names.set(nameKey(unknown[index]), identity);
+    });
+}
+
+/**
+ * The board for `raidKeys` together: {@link topFullClears}, with names. A player whose latest run is
+ * gone and whom the Tracker has no row for is left out, and the others keep their ranks.
+ */
 export function fullClearEntries(
     totals: NamedFullClearTotals,
     raidKeys: readonly TotalsRaidKey[],
     limit: number,
 ): LeaderboardResponseEntry[] {
-    void totals; void raidKeys; void limit;
-    return [];
+    const players = topFullClears(totals, raidKeys, limit);
+    lookUpNames(totals, players);
+    return players.flatMap((player) => {
+        const identity = totals.names.get(nameKey(player));
+        if (!identity) return [];
+        return [{
+            membershipId: player.membershipId,
+            membershipType: identity.membershipType,
+            displayName: formatDisplayName(identity),
+            completions: player.completions,
+            rank: player.rank,
+        }];
+    });
 }

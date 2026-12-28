@@ -47,18 +47,21 @@ export function topFullClears(totals: FullClearTotals, raidKeys: readonly Totals
     const { ids } = totals;
     const completions = new Uint32Array(ids.length);
     const lastClearAt = new Uint32Array(ids.length);
-    const lastRaid = ids.map((): TotalsRaidKey => null);
+    /** Indexes into `selected`. */
+    const lastRaid = new Uint8Array(ids.length);
 
     // In the totals' own raid order, so the order a selection names its raids in changes nothing.
-    for (const [raidKey, raid] of totals.raids) {
-        if (!raidKeys.includes(raidKey)) continue;
-        raid.players.forEach((player, i) => {
+    // Plain loops: this runs on every request, and forEach took nearly twice as long.
+    const selected = [...totals.raids].filter(([raidKey]) => raidKeys.includes(raidKey));
+    for (const [raidIndex, [, raid]] of selected.entries()) {
+        for (let i = 0; i < raid.players.length; i++) {
+            const player = raid.players[i];
             completions[player] += raid.completions[i];
             if (raid.lastClearAt[i] > lastClearAt[player]) {
                 lastClearAt[player] = raid.lastClearAt[i];
-                lastRaid[player] = raidKey;
+                lastRaid[player] = raidIndex;
             }
-        });
+        }
     }
 
     const isBefore = (a: number, b: number): boolean => {
@@ -82,7 +85,7 @@ export function topFullClears(totals: FullClearTotals, raidKeys: readonly Totals
         membershipId: ids[player],
         completions: completions[player],
         rank: ranks[index],
-        raidKey: lastRaid[player],
+        raidKey: selected[lastRaid[player]][0],
         lastClearAt: lastClearAt[player],
     }));
 }

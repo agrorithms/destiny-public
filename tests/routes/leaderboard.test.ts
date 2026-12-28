@@ -554,6 +554,52 @@ describe('Fastest Clears for several raids', () => {
         expect(statementsAtEachTurn).toEqual([1, 2, 3]);
     });
 
+    it('with one raid and nothing cached, answers without waiting for a refresh another request queued', async () => {
+        await cacheThenAge(A);
+        expect(xCache(await several(A))).toBe('STALE');
+
+        expect(xCache(await several(B))).toBe('MISS');
+
+        // Still stale: A's refresh, queued first, hadn't run by the time B was answered.
+        expect(xCache(await several(A))).toBe('STALE');
+    });
+
+    /** Makes the `nth` query from now take `ms`, by moving the clock on as it starts. */
+    function slowQuery(nth: number, ms: number) {
+        const db = testDb();
+        const realPrepare = db.prepare.bind(db);
+        const prepare = vi.spyOn(db, 'prepare');
+        prepare.mockImplementation((sql: string) => {
+            if (prepare.mock.calls.length === nth) vi.advanceTimersByTime(ms);
+            return realPrepare(sql);
+        });
+        return prepare;
+    }
+
+    it('with boards that get too old to serve during another raid\'s query, lets other requests run before each of theirs', async () => {
+        await several(A, C);
+        vi.advanceTimersByTime(SERVED_FOR_MS);
+        const prepare = slowQuery(1, 1);
+        const statementsAtEachTurn: number[] = [];
+
+        const answer = several(A, B, C);
+        for (let i = 0; i < 3; i++) {
+            await turn();
+            statementsAtEachTurn.push(prepare.mock.calls.length);
+        }
+
+        expect(statementsAtEachTurn).toEqual([1, 2, 3]);
+        expect(Object.keys(await rows(await answer))).toEqual([A, B, C]);
+    });
+
+    it('queries each raid once, even when the first board gets too old to serve before the last is read', async () => {
+        const prepare = slowQuery(2, SERVED_FOR_MS + 1);
+
+        await several(A, B, C);
+
+        expect(prepare).toHaveBeenCalledTimes(3);
+    });
+
     it.each<[string, string[]]>([
         ['one raid', [A]],
         ['several raids', [A, B]],

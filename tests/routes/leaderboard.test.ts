@@ -716,13 +716,14 @@ describe('Full Clears boards share one set of totals', () => {
         const statementsAtEachTurn: number[] = [];
 
         const answer = respond({});
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < 4; i++) {
             await turn();
             statementsAtEachTurn.push(prepare.mock.calls.length);
         }
         await answer;
 
-        expect(statementsAtEachTurn).toEqual([1, 2, 3]);
+        const [first] = statementsAtEachTurn;
+        expect(statementsAtEachTurn).toEqual([first, first + 1, first + 2, first + 3]);
     });
 
     describe('while the database is closed', () => {

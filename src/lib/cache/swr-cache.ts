@@ -74,10 +74,9 @@ function storeValue<T>(store: Store, key: string, value: T): void {
     evictIfNeeded(store);
 }
 
-/** Simple bounded eviction: past MAX_ENTRIES, the entry stored longest ago goes. Fastest
- *  Clears alone has about 1,300 valid keys and one request can add 13 of them, so the limit
- *  fits all of those beside the warmed boards. It doesn't fit every valid key: requests for
- *  every single-raid Full Clears board as well could still go over it. */
+/** Simple bounded eviction: past MAX_ENTRIES, the entry stored longest ago goes. The limit fits
+ *  every valid leaderboard key: about 1,300 for Fastest Clears, 13 of which one request can add,
+ *  and at most 160 for the Full Clears totals. */
 function evictIfNeeded(store: Store): void {
     if (store.values.size <= MAX_ENTRIES) {
         return;

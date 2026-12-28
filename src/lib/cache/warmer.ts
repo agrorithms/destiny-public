@@ -2,16 +2,16 @@
  * Background warmer for the leaderboard cache.
  *
  * A single interval in the long-lived `web` process that proactively refreshes
- * the canonical 7d & 30d keys (the slowest, including the per-raid "individual"
- * loop that is the crash path) so users never trigger their computation. It
- * goes through the same `getLeaderboardResponse` path as the route, so it shares
- * the single-flight cache and benefits from serve-stale-on-error for free.
+ * the 7d & 30d Full Clears totals (the slowest) so users never trigger their
+ * computation. One request per window is enough: every Full Clears board of a
+ * window is added up from the same totals. It goes through the same
+ * `getLeaderboardResponse` path as the route, so it shares the single-flight cache
+ * and benefits from serve-stale-on-error for free.
  *
- * Refreshes run sequentially with a short stagger so the synchronous SQLite
- * queries don't stall the event loop in one burst.
+ * Refreshes run sequentially with a short stagger, and the totals pause between
+ * raids, so the synchronous SQLite queries don't stall the event loop in one burst.
  */
-import { getAllRaidDefinitions } from '@/lib/bungie/manifest';
-import { getLeaderboardResponse, WARM_WINDOWS, type LeaderboardRequest } from './leaderboard-cache';
+import { getLeaderboardResponse, WARM_WINDOWS } from './leaderboard-cache';
 
 const GLOBAL_KEY = '__destinyFarmFinderLeaderboardWarmer__';
 
@@ -22,26 +22,20 @@ function staggerMs(): number {
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : 250;
 }
 
-async function warmOne(req: LeaderboardRequest): Promise<void> {
+async function warmOne(hours: number): Promise<void> {
     try {
-        await getLeaderboardResponse(req);
+        await getLeaderboardResponse({ mode: 'aggregate', hours, raidKeys: [], limit: 100 });
     } catch (error) {
         // Maintenance / transient errors are expected; serve-stale-on-error keeps
         // the previous value live. Log lightly and move on.
-        const label = req.raidKeys.length ? req.raidKeys.join(',') : 'all';
-        console.warn(`[warmer] refresh failed (${req.mode} ${req.hours}h ${label}):`, (error as Error).message);
+        console.warn(`[warmer] refresh failed (${hours}h):`, (error as Error).message);
     }
     await sleep(staggerMs());
 }
 
 async function warmAll(): Promise<void> {
-    const allKeys = Object.keys(getAllRaidDefinitions());
     for (const hours of WARM_WINDOWS) {
-        await warmOne({ mode: 'aggregate', hours, raidKeys: [], limit: 100 });
-        await warmOne({ mode: 'individual', hours, raidKeys: [], limit: 100 });
-        for (const raidKey of allKeys) {
-            await warmOne({ mode: 'individual', hours, raidKeys: [raidKey], limit: 100 });
-        }
+        await warmOne(hours);
     }
 }
 

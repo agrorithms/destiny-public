@@ -16,9 +16,8 @@ const OPTIONS = [
     { label: 'All', exactPlayers: null, maxPlayers: null },
 ];
 
-/** The dropdown's label isn't tied to it, so it is found by an option only it has. */
 function playersSelect(page: Page): Locator {
-    return page.locator('select').filter({ has: page.locator('option', { hasText: 'Any Lowman' }) });
+    return page.getByRole('combobox', { name: 'Players', exact: true });
 }
 
 /** The leaderboard answer to a request with exactly these player filters. */
@@ -50,12 +49,15 @@ test.describe('the Players dropdown', () => {
 
     test('keeps the choice across a reload', async ({ page }) => {
         await page.goto('/leaderboard');
+        // Answered before the reload, so the wait below can only match the reloaded page's own request.
+        const beforeReload = answerFor(page, OPTIONS[3]);
         await playersSelect(page).selectOption({ label: 'Any Lowman' });
+        await beforeReload;
 
-        const answer = answerFor(page, OPTIONS[3]);
+        const afterReload = answerFor(page, OPTIONS[3]);
         await page.reload();
 
-        expect((await answer).status()).toBe(200);
+        expect((await afterReload).status()).toBe(200);
         await expect(playersSelect(page).locator('option:checked')).toHaveText('Any Lowman');
     });
 });

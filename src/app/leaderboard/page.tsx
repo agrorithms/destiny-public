@@ -204,9 +204,9 @@ export default function LeaderboardPage({
             if (difficulty) {
                 params.set('difficulty', difficulty);
             }
-            const players = PLAYER_FILTERS.find((filter) => filter.value === playersFilter);
-            if (players) {
-                params.set(players.param, players.players.toString());
+            const selectedFilter = PLAYER_FILTERS.find((filter) => filter.value === playersFilter);
+            if (selectedFilter) {
+                params.set(selectedFilter.param, selectedFilter.players.toString());
             }
 
             const response = await fetch(`/api/leaderboard?${params}`, {
@@ -359,8 +359,9 @@ export default function LeaderboardPage({
 
                     {/* Players Filter */}
                     <div>
-                        <label className="block text-xs ui-text-muted mb-1">Players</label>
+                        <label htmlFor="leaderboard-players" className="block text-xs ui-text-muted mb-1">Players</label>
                         <select
+                            id="leaderboard-players"
                             value={playersFilter}
                             onChange={(e) => setPlayersFilter(e.target.value as PlayersFilter)}
                             className="px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 ui-toggle-idle"

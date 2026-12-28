@@ -944,9 +944,9 @@ const ALL_SCOPES_MAX_HOURS = 168;
 /**
  * Whether a scope is computed for a window of `hoursBack` hours: Full Clears always, every
  * other scope up to {@link ALL_SCOPES_MAX_HOURS}. The one rule, read by the query (an
- * uncomputed scope is `null`, never run), the route, and the Raid Stats tab, which shows Full
- * Clears with a line saying so where its scope isn't computed (#200). It lives here, not in
- * the route or the UI, because the route accepts any `hours` from 1 to 720.
+ * uncomputed scope is `null`, never run), its cache (src/lib/cache/raid-stats-cache.ts), and the
+ * Raid Stats tab, which shows Full Clears with a line saying so where its scope isn't computed
+ * (#200). It lives here, not in the UI, because the query takes any number of hours.
  */
 export function isScopeComputed(scope: RaidScope, hoursBack: number): boolean {
     return scope === 'fullClear' || hoursBack <= ALL_SCOPES_MAX_HOURS;
@@ -1234,9 +1234,8 @@ export function getRaidScopeStats(hoursBack: number, scope: RaidScope, filters?:
 }
 
 /**
- * The frame and every scope, together, in the shape `/api/analytics/raid-stats` sends. The route
- * composes the same pieces through the cache (src/lib/cache/raid-stats-cache.ts) with
- * {@link assembleRaidStats}; this runs them back to back, uncached.
+ * The frame and every scope, together, run back to back and uncached. Only tests call it: the
+ * Raid Stats tab reads the same pieces one at a time through src/lib/cache/raid-stats-cache.ts.
  */
 export function getRaidStats(
     hoursBack: number,
@@ -1255,7 +1254,7 @@ export function getRaidStats(
  * uncomputed scope is `null`. Full Clears is computed for every window, so a `null` there is a
  * caller's bug and reads as an empty scope rather than a typed-as-present null.
  */
-export function assembleRaidStats(
+function assembleRaidStats(
     frame: readonly RaidStatsFrameRow[],
     scopes: Record<RaidScope, Map<string, RaidScopeStats> | null>
 ): RaidStatsRow[] {
@@ -2439,81 +2438,6 @@ export interface SessionSnapshotInput {
     totalFireteams: number;
     totalPlayers: number;
     raidBreakdown: Record<string, { fireteams: number; players: number }>;
-}
-
-export interface SessionHistoryPoint {
-    timestamp: number;
-    totalFireteams: number;
-    totalPlayers: number;
-    raidBreakdown: Record<string, { fireteams: number; players: number }>;
-}
-
-export function getSessionHistory(hoursBack: number, stepdownHours: number): SessionHistoryPoint[] {
-    const db = getDb();
-    const cutoff = Math.floor(Date.now() / 1000) - hoursBack * 3600;
-
-    const rows = db.prepare(`
-        SELECT timestamp, total_fireteams, total_players, raid_breakdown_json
-        FROM session_snapshots
-        WHERE timestamp >= ?
-        ORDER BY timestamp ASC
-    `).all(cutoff) as { timestamp: number; total_fireteams: number; total_players: number; raid_breakdown_json: string }[];
-
-    if (hoursBack <= stepdownHours) {
-        return rows.map(row => ({
-            timestamp: row.timestamp,
-            totalFireteams: row.total_fireteams,
-            totalPlayers: row.total_players,
-            raidBreakdown: JSON.parse(row.raid_breakdown_json) as Record<string, { fireteams: number; players: number }>,
-        }));
-    }
-
-    const buckets = new Map<number, typeof rows>();
-    for (const row of rows) {
-        const bucketKey = Math.floor(row.timestamp / 3600) * 3600;
-        const bucket = buckets.get(bucketKey) ?? [];
-        bucket.push(row);
-        buckets.set(bucketKey, bucket);
-    }
-
-    const result: SessionHistoryPoint[] = [];
-    for (const [bucketTimestamp, bucketRows] of buckets) {
-        const n = bucketRows.length;
-        const avgFireteams = Math.round(
-            bucketRows.reduce((s, r) => s + r.total_fireteams, 0) / n
-        );
-        const avgPlayers = Math.round(
-            bucketRows.reduce((s, r) => s + r.total_players, 0) / n
-        );
-
-        const raidSums = new Map<string, { fireteams: number; players: number }>();
-        for (const row of bucketRows) {
-            const breakdown = JSON.parse(row.raid_breakdown_json) as Record<string, { fireteams: number; players: number }>;
-            for (const [raidKey, vals] of Object.entries(breakdown)) {
-                const existing = raidSums.get(raidKey) ?? { fireteams: 0, players: 0 };
-                existing.fireteams += vals.fireteams;
-                existing.players += vals.players;
-                raidSums.set(raidKey, existing);
-            }
-        }
-
-        const avgBreakdown: Record<string, { fireteams: number; players: number }> = {};
-        for (const [raidKey, sums] of raidSums) {
-            avgBreakdown[raidKey] = {
-                fireteams: Math.round(sums.fireteams / n),
-                players: Math.round(sums.players / n),
-            };
-        }
-
-        result.push({
-            timestamp: bucketTimestamp,
-            totalFireteams: avgFireteams,
-            totalPlayers: avgPlayers,
-            raidBreakdown: avgBreakdown,
-        });
-    }
-
-    return result;
 }
 
 export function recordSessionSnapshot(input: SessionSnapshotInput): void {

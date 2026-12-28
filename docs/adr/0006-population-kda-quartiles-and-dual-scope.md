@@ -366,3 +366,16 @@ the first toward the second on new rows.
 non-finishing share is 11.4% in multi-Entry PGCRs (98,937 Player-Runs) against 9.5% in
 single-Entry ones (557,208). The gap fell from 10.6 points to 1.9, so it was mostly lost
 Completions.
+
+## Amendment (2026-12-27): the raid stats endpoint is gone
+
+`/api/analytics/raid-stats` is removed, because nothing in the app called it. The Raid Stats tab reads
+the cached frame and scopes directly on the server (src/lib/cache/raid-stats-cache.ts), as it already
+did. Where the text above speaks of the endpoint, the route or the API:
+
+- No reader composes all four pieces any more. The frame, the per-scope entries and the pause on a miss
+  are unchanged.
+- `dnfRate` is still computed in the frame, and nothing displays or sends it.
+- `getRaidStats` and `assembleRaidStats` stay for the tests that check these figures through them.
+- The cached readers still take player-count and difficulty filters, but only tests pass any, so the
+  filter part of the cache key is always empty in the app.

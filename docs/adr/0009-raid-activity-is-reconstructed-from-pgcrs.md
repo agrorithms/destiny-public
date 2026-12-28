@@ -289,3 +289,9 @@ default to Fresh Runs or Full Clears — the same three scopes #200's Raid Stats
 - **The Morgeth Pantheon reads zero under Fresh Runs and Full Clears.** None of its runs carries
   Bungie's fresh-start flag, completed ones included, and only that flag is authoritative
   (CONTEXT.md, **Full Clear**). The leaderboard already gives it zero Completions; this agrees.
+
+## Amendment (2026-12-27): the session-history endpoint is gone
+
+`/api/analytics/sessions` and its query are removed, because nothing in the app called them. Session
+Snapshots are still recorded on every poll: they are the only record of what Active Sessions found, and
+so what its coverage can be measured from.

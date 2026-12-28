@@ -35,7 +35,7 @@ nothing for this path, and each web worker's own 15-second copy is what limits d
 Once it is added, check it with the commands below and move it into the table.
 
 Not covered by any rule, so never cached at the edge: `/player/*` and every other HTML page,
-`/api/analytics/*`, `/api/players/*`, `/api/stats`, `/api/discovery`, `/api/gos10k/*`.
+`/api/players/*`, `/api/stats`, `/api/discovery`, `/api/gos10k/*`.
 
 ## Network and TLS
 

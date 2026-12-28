@@ -20,7 +20,7 @@ import { getDb } from '../src/lib/db';
  *
  * Why over HTTP: src/lib/http/request-auth.test.ts covers the guard's logic and
  * tests/routes/profile-viewed.test.ts its 403 branch, but neither goes through the HTTP stack.
- * middleware.ts matches `/api/players/:path*` and its rate limiter runs *before* the route's
+ * middleware.ts matches every `/api/` path and its rate limiter runs *before* the route's
  * guard, so every negative asserts the body, not just the status: `{error:'Forbidden'}` is
  * what tells the guard's 403 apart from middleware's 429. See issue #66.
  *

@@ -69,6 +69,12 @@ Scripts run via `tsx` using `tsconfig.scripts.json`. Next.js app and scripts com
 - **Every write of a player's name goes through `prepareNameWrite`** (`src/lib/db/search-names.ts`), which keeps the search columns in step. A writer that skips it leaves players unsearchable with no error. After changing `toSearchKey`, run `npm run backfill-search-names` again.
 - **The Archive's full-clear rules are named functions, and each one already includes "and the subject finished it."** Dropping that conjunct returns a plausible-looking wrong number — 34% high for the disjunctive rule, and only 40 runs high for the pinned one, which is the harder of the two to notice. Two of the four things this codebase calls a full clear are the Tracker's (`FULL_CLEAR`, `COMPLETION`); two are the Archive's. See `CONTEXT.md`'s `Full Clear` entry and issue #70.
 - **`gos10k/` is how the Archive's data was *collected*; `scripts/` and `src/` are how it is *served*.** `gos10k/` is finished, keeps its own pinned `vitest.config.ts`, has no npm scripts and is deliberately outside CI. Anything ongoing — the serving-copy build, the fixture extract — belongs in `scripts/` where `tsconfig.scripts.json` and CI cover it.
+- **Every `/api/*` route is rate-limited unless it's exempted.** A route with no rule of its own in
+  `middleware.ts` shares the default allowance: 60 requests a minute per address, across all such
+  routes. Go over it and the caller gets a 429. If a route is polled or called often, give it its own
+  rule. Exempt it only if it's cheap however often it's called, and say why beside the entry. The limit
+  doesn't make an expensive route safe: a few slow queries can block both web workers, so also restrict
+  its inputs to a small fixed set.
 - **API cache headers are only half the story** — Cloudflare cache rules (not in this repo) rewrite them, and a rule with no Browser TTL falls back to a 4h zone default. Check `cf-cache-status` and the header prod actually returns before touching `src/lib/http/cache.ts`. See `docs/decisions.md`. The Cloudflare settings the app's behaviour depends on — cache rules, Pseudo IPv4, HSTS, and the headers prod returns — are recorded in `docs/cloudflare.md`; read it before a change that assumes edge behaviour, and update it when the dashboard changes.
 
 ## Env vars

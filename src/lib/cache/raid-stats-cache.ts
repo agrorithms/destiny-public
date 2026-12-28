@@ -2,14 +2,13 @@
  * Raid stats, cached in pieces (#200, ADR 0006's 2026-11-12 amendment): the **frame** — the
  * scalar query and the Clear Time Quartiles, everything the scope toggle doesn't move — and one
  * entry per **scope**, each in the in-process stale-while-revalidate cache on the analytics
- * lifetime (`ANALYTICS_CACHE_FRESH_SEC` / `_SWR_SEC`, as the route always used).
+ * lifetime (`ANALYTICS_CACHE_FRESH_SEC` / `_SWR_SEC`).
  *
  * Why apart: better-sqlite3 runs each statement on the request's thread, back to back. The Raid
  * Stats tab shows one scope, so computing all three would put two scopes nobody asked for on a
  * cold miss — about double the 7d wait. So for raid stats, scope is a cache key, where ADR 0006's
  * #204 amendment had it a dimension of one cached value; Raid Activity's chart sweep still
- * computes every scope in one pass and is untouched. `/api/analytics/raid-stats` composes all four
- * pieces and shares them with the page.
+ * computes every scope in one pass and is untouched.
  *
  * **The pause.** On a miss each read waits {@link RAID_STATS_MISS_PAUSE_MS} before its query. The
  * Raid Stats tab streams (two `Suspense` boundaries in src/app/activity/page.tsx), and a blocking
@@ -44,7 +43,8 @@ export interface RaidStatsRead<T> {
     state: CacheState | null;
 }
 
-function cacheOptions(): SwrOptions {
+/** The analytics cache lifetime, shared by both `/activity` tabs: these entries and the chart's series. */
+export function analyticsCacheOptions(): SwrOptions {
     return {
         freshMs: envSeconds('ANALYTICS_CACHE_FRESH_SEC', 300) * 1000,
         staleMs: envSeconds('ANALYTICS_CACHE_SWR_SEC', 1800) * 1000,
@@ -63,7 +63,7 @@ function afterPause<T>(query: () => T): () => Promise<T> {
 export function readRaidStatsFrame(hoursBack: number, filters?: RaidFilters): Promise<RaidStatsRead<RaidStatsFrameRow[]>> {
     return getOrCompute(
         `raid-stats:frame:${hoursBack}${filterKeySuffix(filters)}`,
-        cacheOptions(),
+        analyticsCacheOptions(),
         afterPause(() => getRaidStatsFrame(hoursBack, filters))
     );
 }
@@ -80,7 +80,7 @@ export async function readRaidStatsScope(
     if (!isScopeComputed(scope, hoursBack)) return { value: null, state: null };
     return getOrCompute(
         `raid-stats:${scope}:${hoursBack}${filterKeySuffix(filters)}`,
-        cacheOptions(),
+        analyticsCacheOptions(),
         afterPause(() => getRaidScopeStats(hoursBack, scope, filters))
     );
 }

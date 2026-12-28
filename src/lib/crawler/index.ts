@@ -461,7 +461,7 @@ export async function startCrawler(overrides?: Partial<CrawlerConfig>): Promise<
                     pollRequestMaxPerCycle: config.activeSessionPollRequestMaxPerCycle,
                 });
 
-                // Log summary by raid and record a snapshot for the session history endpoint.
+                // Log summary by raid and record a Session Snapshot (ADR 0009).
                 const raidBreakdown: Record<string, { fireteams: number; players: number }> = {};
                 const raidNames = new Map<string, string>();
                 for (const session of sessions) {

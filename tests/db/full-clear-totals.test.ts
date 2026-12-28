@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { buildFullClearTotals, fullClearEntries, type TotalsRaidKey } from '@/lib/cache/full-clear-totals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildFullClearTotals, fullClearEntries, type NamedFullClearTotals, type TotalsRaidKey } from '@/lib/cache/full-clear-totals';
 import { runLeaderboardRows, type LeaderboardResponseEntry } from '@/lib/cache/leaderboard-cache';
 import { getAllRaidDefinitions } from '@/lib/bungie/manifest';
 import type { RaidFilters } from '@/lib/db/queries';
 import { resetTestDb, testDb } from '../helpers/db';
+import { withDbQuiesced } from '../helpers/db-quiesce';
+import { turn } from '../helpers/event-loop';
 import { NON_RAID_HASH, RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../helpers/pgcr-builder';
 import { hoursAgo, seedPlayer, seedRun, seedRunEndingAt } from '../helpers/seed';
 
@@ -238,5 +240,90 @@ describe('a latest run deleted before its name was looked up', () => {
         for (const id of ['p1', 'p3']) seedPlayer(id);
 
         expect(lines(await boardAfterCleanup())).toEqual(['1 Guardian-p1 3 3', '3 Guardian-p3 1 3']);
+    });
+});
+
+/**
+ * A build's queries pause for other requests, but builds of different windows or filters are separate
+ * cache entries, and side by side they would each run a query before anything else got a turn.
+ */
+describe('builds asked for together', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    /** How many statements ran in each event-loop turn until everything `start` started has finished. */
+    async function statementsPerTurn(start: () => Promise<unknown>[]): Promise<number[]> {
+        const prepare = vi.spyOn(testDb(), 'prepare');
+        let finished = false;
+        const perTurn: number[] = [];
+        const counting = (async () => {
+            while (!finished) {
+                const before = prepare.mock.calls.length;
+                await turn();
+                perTurn.push(prepare.mock.calls.length - before);
+            }
+        })();
+        await Promise.all(start());
+        finished = true;
+        await counting;
+        return perTurn;
+    }
+
+    it('never run two queries in one turn, and each build is right', async () => {
+        seedRunEndingAt(hoursAgo(2), { instanceId: '1', completedBy: ['recent'] });
+        seedRunEndingAt(hoursAgo(30), { instanceId: '2', completedBy: ['older'] });
+        const builds: Promise<NamedFullClearTotals>[] = [];
+
+        const perTurn = await statementsPerTurn(() => {
+            for (const hours of [HOURS, 48]) builds.push(buildFullClearTotals(hours, RAIDS, 100));
+            return builds;
+        });
+
+        expect(Math.max(...perTurn)).toBe(1);
+        const [day, twoDays] = await Promise.all(builds);
+        expect(lines(fullClearEntries(day, ALL, 10))).toEqual(['1 Guardian-recent 1 3']);
+        expect(lines(fullClearEntries(twoDays, ALL, 10))).toEqual(['1 Guardian-older 1 3', '1 Guardian-recent 1 3']);
+    });
+
+    // Next loads its own copy of a module for each server entrypoint: the route's, the warmer's.
+    it('take turns even when they come from two copies of the module', async () => {
+        vi.resetModules();
+        const copy = await import('@/lib/cache/full-clear-totals');
+        expect(copy.buildFullClearTotals).not.toBe(buildFullClearTotals);
+
+        const perTurn = await statementsPerTurn(() => [
+            buildFullClearTotals(HOURS, RAIDS, 100),
+            copy.buildFullClearTotals(48, RAIDS, 100),
+        ]);
+
+        expect(Math.max(...perTurn)).toBe(1);
+    });
+
+    it('go on to the next one when one fails', async () => {
+        seedRun({ instanceId: '1', completedBy: ['p1'] });
+        let next: Promise<NamedFullClearTotals> | undefined;
+
+        await withDbQuiesced(async () => {
+            const failing = buildFullClearTotals(HOURS, RAIDS, 100);
+            next = buildFullClearTotals(48, RAIDS, 100);
+            await expect(failing).rejects.toThrow('Database maintenance is in progress');
+        });
+
+        expect(lines(fullClearEntries(await next!, ALL, 10))).toEqual(['1 Guardian-p1 1 3']);
+    });
+
+    it('take their window from when they start, not from when they were asked for', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        seedRunEndingAt(hoursAgo(HOURS) + 600, { instanceId: '1', completedBy: ['leaving'] });
+        seedRunEndingAt(hoursAgo(2), { instanceId: '2', completedBy: ['staying'] });
+
+        const first = buildFullClearTotals(48, RAIDS, 100);
+        const waiting = buildFullClearTotals(HOURS, RAIDS, 100);
+        vi.advanceTimersByTime(3_600_000);
+        await first;
+
+        expect(lines(fullClearEntries(await waiting, ALL, 10))).toEqual(['1 Guardian-staying 1 3']);
     });
 });

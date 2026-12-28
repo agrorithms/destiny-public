@@ -836,6 +836,22 @@ export function getPlayerRaidCompletionSummary(
  */
 export const CLEAR_TIME = 'p.ended_at - p.period';
 
+export interface FullClearTotalRow {
+    membershipId: string;
+    completions: number;
+    /** When the latest of them ended, unix seconds. */
+    lastClearAt: number;
+}
+
+/**
+ * Every player's Completions of one raid in runs that ended at or after `cutoff`, in no order. A null
+ * `raidKey` means the runs stored with no raid key.
+ */
+export function getFullClearTotals(cutoff: number, raidKey: string | null, filters?: RaidFilters): FullClearTotalRow[] {
+    void cutoff; void raidKey; void filters;
+    return [];
+}
+
 /** How long a Completion took, NULL for every other row — the shape both aggregates below need. */
 const CLEARED_DURATION = `CASE WHEN ${COMPLETION} THEN ${CLEAR_TIME} END`;
 

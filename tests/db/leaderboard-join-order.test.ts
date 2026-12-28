@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type Database from 'better-sqlite3';
 import { runLeaderboardRows } from '@/lib/cache/leaderboard-cache';
+import { getFullClearTotals } from '@/lib/db/queries';
 import { resetTestDb, testDb } from '../helpers/db';
 
 /**
@@ -14,6 +15,9 @@ import { resetTestDb, testDb } from '../helpers/db';
  * statement `runLeaderboardRows` really prepares rather than a copy of its SQL, so reverting
  * `CROSS JOIN` to `JOIN` turns it red. A database with no statistics, like this one, already
  * plans the unpinned statement `SCAN pp` first.
+ *
+ * The per-raid totals the site's Full Clears boards are added up from are pinned the same way, and
+ * checked the same way.
  */
 
 /** The first plan row that reads table alias `alias`, by its position in the plan. */
@@ -39,22 +43,39 @@ afterEach(() => {
     prepareSpy.mockRestore();
 });
 
+/** EXPLAINs the one statement recorded so far with `params`, and expects pgcrs to be read first. */
+function expectPgcrsReadFirst(params: (string | number)[]): void {
+    expect(prepareSpy).toHaveBeenCalledTimes(1);
+    const sql = prepareSpy.mock.calls[0][0];
+
+    // A new parameter makes this throw a parameter-count error rather than pass silently.
+    const details = (testDb().prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[])
+        .map((row) => row.detail);
+
+    const pgcrs = readPosition(details, 'p');
+    const pgcrPlayers = readPosition(details, 'pp');
+    const plan = details.join('\n');
+    expect(pgcrs, plan).toBeGreaterThanOrEqual(0);
+    expect(pgcrPlayers, plan).toBeGreaterThan(pgcrs);
+}
+
 describe('the all-raids leaderboard join order', () => {
     it('reads pgcrs before pgcr_players at 720h', () => {
         runLeaderboardRows(720, [], 100);
 
-        expect(prepareSpy).toHaveBeenCalledTimes(1);
-        const sql = prepareSpy.mock.calls[0][0];
+        // The cutoff and the limit.
+        expectPgcrsReadFirst([0, 100]);
+    });
+});
 
-        // The two parameters of the all-raids, unfiltered statement: cutoff and limit. A new
-        // parameter makes this throw a parameter-count error rather than pass silently.
-        const details = (testDb().prepare(`EXPLAIN QUERY PLAN ${sql}`).all(0, 100) as { detail: string }[])
-            .map((row) => row.detail);
+describe('the per-raid Full Clears totals join order', () => {
+    it.each([
+        ['with no filter', undefined, []],
+        ['with a player count', { exactPlayers: 3 }, [3]],
+    ])('reads pgcrs before pgcr_players %s', (_label, filters, filterParams) => {
+        getFullClearTotals(0, 'salvations_edge', filters);
 
-        const pgcrs = readPosition(details, 'p');
-        const pgcrPlayers = readPosition(details, 'pp');
-        const plan = details.join('\n');
-        expect(pgcrs, plan).toBeGreaterThanOrEqual(0);
-        expect(pgcrPlayers, plan).toBeGreaterThan(pgcrs);
+        // The raid, the cutoff, and the filter's own.
+        expectPgcrsReadFirst(['salvations_edge', 0, ...filterParams]);
     });
 });

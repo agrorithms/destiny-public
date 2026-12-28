@@ -76,7 +76,8 @@ function storeValue<T>(store: Store, key: string, value: T): void {
 
 /** Simple bounded eviction: past MAX_ENTRIES, the entry stored longest ago goes. Fastest
  *  Clears alone has about 1,300 valid keys and one request can add 13 of them, so the limit
- *  leaves room for all of those beside the warmed boards and the other users of this cache. */
+ *  fits all of those beside the warmed boards. It doesn't fit every valid key: requests for
+ *  every single-raid Full Clears board as well could still go over it. */
 function evictIfNeeded(store: Store): void {
     if (store.values.size <= MAX_ENTRIES) {
         return;
@@ -129,7 +130,9 @@ function scheduleRefresh(key: string, compute: Compute): void {
 /**
  * Runs the oldest waiting refresh, then comes back for the next one on a later turn. On
  * success it updates the value; on failure it keeps the existing (stale) value and leaves a
- * negative marker so the key isn't hammered while it's failing (serve-stale-on-error).
+ * negative marker, which makes reads report `stale-error` (serve-stale-on-error). The marker
+ * doesn't space out the retries: each stale read queues another. Only a read with nothing
+ * usable cached holds off, for `negativeMs`.
  */
 async function runNextRefresh(store: Store): Promise<void> {
     const next = store.refreshQueue.entries().next();

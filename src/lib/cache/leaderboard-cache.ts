@@ -477,9 +477,11 @@ export async function getLeaderboardResponse(request: LeaderboardRequest): Promi
 
 /**
  * What a response built from several entries reports: what the request had to do, by the first of
- * these that applies to any entry it read.
+ * these that applies to any entry it read, or `hit` when every one was fresh.
  */
-const STATE_ORDER: CacheState[] = ['miss', 'stale-error', 'stale', 'hit'];
+function combinedState(states: CacheState[]): CacheState {
+    return (['miss', 'stale-error', 'stale'] as const).find((state) => states.includes(state)) ?? 'hit';
+}
 
 /**
  * The Fastest Clears half of {@link getLeaderboardResponse}: the same SWR cache and TTL bands, under
@@ -510,9 +512,9 @@ async function getFastestResponse(
     };
 
     const missing = raidKeys.filter((raidKey) => !hasUsableEntry(keyFor(raidKey), swr));
-    for (const [index, raidKey] of missing.entries()) {
-        if (index > 0) await yieldTick();
+    for (const raidKey of missing) {
         await read(raidKey);
+        await yieldTick();
     }
     for (const raidKey of raidKeys) {
         if (!results.has(raidKey)) await read(raidKey);
@@ -522,9 +524,8 @@ async function getFastestResponse(
     const boards: Record<string, IndividualLeaderboard<FastestClearEntry>> = {};
     for (const raidKey of raidKeys) {
         const entries = results.get(raidKey)!.value.slice(0, req.limit);
-        boards[raidKey] = { raidKey, raidName: allRaids[raidKey]?.name || raidKey, entries };
+        boards[raidKey] = { raidKey, raidName: allRaids[raidKey].name, entries };
     }
-    const states = [...results.values()].map((result) => result.state);
-    const state = STATE_ORDER.find((candidate) => states.includes(candidate))!;
+    const state = combinedState([...results.values()].map((result) => result.state));
     return { body: fastestBody(req.hours, raidKeys, boards), state, band };
 }

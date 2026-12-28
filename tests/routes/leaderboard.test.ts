@@ -232,6 +232,20 @@ describe('GET /api/leaderboard?limit=', () => {
     });
 });
 
+describe.each<[string, Record<string, string>]>([
+    ['Total Clears for all raids', { mode: 'aggregate' }],
+    ['Total Clears for one raid', { mode: 'aggregate', raids: 'salvations_edge' }],
+    ['Per Raid for all raids', { mode: 'individual' }],
+    ['Per Raid for one raid', { mode: 'individual', raids: 'salvations_edge' }],
+])('%s', (_label, query) => {
+    it('holds at most `limit` players, and a bigger limit still finds the rest', async () => {
+        seedRun({ instanceId: '1', completedBy: ['ann', 'bob', 'cat'] });
+
+        expect(playersOn(await get({ ...query, limit: '2' }))).toEqual(['ann', 'bob']);
+        expect(playersOn(await get({ ...query, limit: '3' }))).toEqual(['ann', 'bob', 'cat']);
+    });
+});
+
 /** The route answers for the page's Players choices and no others. The values are written out here, not imported. */
 describe.each<Board>(['fullClears', 'fastest'])('the player filters on the %s board', (board) => {
     const EXACT_ERROR = 'exactPlayers must be one of 1, 2, 3';
@@ -312,6 +326,7 @@ describe('Fastest Clears for several raids', () => {
     const FRESH_MS = 180_000;
     /** Past fresh, still served. */
     const STALE_MS = FRESH_MS + 20_000;
+    const SERVED_FOR_MS = 900_000;
 
     const HASHES = {
         vault_of_glass: VOG_NORMAL,
@@ -476,10 +491,13 @@ describe('Fastest Clears for several raids', () => {
         });
     });
 
-    it('with every raid stale, answers before refreshing any of them', async () => {
+    it.each([
+        ['just past fresh', STALE_MS],
+        ['as old as may be served', SERVED_FOR_MS],
+    ])('with every raid stale, %s, answers before refreshing any of them', async (_label, age) => {
         clear(A, 1_800, 'slow');
         await fastest();
-        vi.advanceTimersByTime(STALE_MS);
+        vi.advanceTimersByTime(age);
         clear(A, 1_200, 'quick');
         const prepare = vi.spyOn(testDb(), 'prepare');
 
@@ -512,7 +530,14 @@ describe('Fastest Clears for several raids', () => {
         expect(Object.keys(boards)).toEqual([A, B, C]);
     });
 
-    it('with nothing cached, lets other requests run between one raid\'s query and the next', async () => {
+    it.each([
+        ['nothing cached', async () => {}],
+        ['every board too old to serve', async () => {
+            await several(A, B, C);
+            vi.advanceTimersByTime(SERVED_FOR_MS + 1);
+        }],
+    ])('with %s, lets other requests run between one raid\'s query and the next', async (_label, prepareCache) => {
+        await prepareCache();
         const prepare = vi.spyOn(testDb(), 'prepare');
         const statementsAtEachTurn: number[] = [];
 

@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
     }
     if (exactPlayers !== undefined) {
         filters.exactPlayers = exactPlayers;
-    } else if (maxPlayers !== undefined) {
+    } else {
         filters.maxPlayers = maxPlayers;
     }
     const hasFilters = filters.difficulty || filters.exactPlayers != null || filters.maxPlayers != null;

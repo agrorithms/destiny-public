@@ -4,6 +4,7 @@ import { __resetSwrCacheForTests } from '@/lib/cache/swr-cache';
 import { startLeaderboardWarmer } from '@/lib/cache/warmer';
 import { resetTestDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
+import { backgroundWorkDone } from '../helpers/event-loop';
 
 /**
  * The warmer computes the two slowest windows before anyone asks for them. One request per window is
@@ -26,11 +27,6 @@ afterEach(() => {
     delete (globalThis as Record<string, unknown>).__destinyFarmFinderLeaderboardWarmer__;
 });
 
-/** Lets the work already started run to its next timer: more event-loop turns than there are raids. */
-async function workDone(): Promise<void> {
-    for (let i = 0; i < 40; i++) await new Promise<void>((resolve) => setImmediate(resolve));
-}
-
 const stateOf = async (request: Partial<LeaderboardRequest>) =>
     (await getLeaderboardResponse({ mode: 'aggregate', hours: 168, raidKeys: [], limit: 100, ...request })).state;
 
@@ -38,9 +34,9 @@ const stateOf = async (request: Partial<LeaderboardRequest>) =>
 async function firstRound(): Promise<void> {
     startLeaderboardWarmer();
     await vi.advanceTimersByTimeAsync(5_000);
-    await workDone();
+    await backgroundWorkDone();
     await vi.advanceTimersByTimeAsync(250);
-    await workDone();
+    await backgroundWorkDone();
 }
 
 it('has every 7-day and 30-day Full Clears board ready after one request for each, and no Fastest Clears board', async () => {
@@ -65,6 +61,6 @@ it('says which window it could not refresh while the database is closed, and tri
     expect(warnings).toEqual([expect.stringContaining('168h'), expect.stringContaining('720h')]);
 
     await vi.advanceTimersByTimeAsync(420_000);
-    await workDone();
+    await backgroundWorkDone();
     expect(await stateOf({ hours: 168 })).toBe('hit');
 });

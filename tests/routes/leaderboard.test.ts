@@ -5,6 +5,7 @@ import { __resetSwrCacheForTests } from '@/lib/cache/swr-cache';
 import { generateMaintenanceSnapshots } from '@/lib/maintenance/snapshots';
 import { resetTestDb, testDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
+import { backgroundWorkDone, turn } from '../helpers/event-loop';
 import { seedRun } from '../helpers/seed';
 import { DP_EPIC, DP_NORMAL, NON_RAID_HASH, RAID_HASH, VOG_MASTER, VOG_NORMAL } from '../helpers/pgcr-builder';
 
@@ -76,14 +77,6 @@ function playersOn(body: Body): string[] {
 }
 
 const xCache = (response: Response) => response.headers.get('X-Cache');
-
-/** One event-loop turn. */
-const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
-
-/** Lets every waiting background refresh run: more event-loop turns than there are raids. */
-async function refreshesDone(): Promise<void> {
-    for (let i = 0; i < 40; i++) await turn();
-}
 
 function seedOneRunPerDifficulty(): void {
     seedRun({ instanceId: '1', completedBy: ['master'], activityHash: VOG_MASTER, difficultyTier: 0 });
@@ -391,7 +384,7 @@ describe('Fastest Clears for several raids', () => {
     async function failRefresh(raid: Raid): Promise<void> {
         await withDbQuiesced(async () => {
             expect(xCache(await several(raid))).toBe('STALE');
-            await refreshesDone();
+            await backgroundWorkDone();
         });
     }
 
@@ -492,7 +485,7 @@ describe('Fastest Clears for several raids', () => {
             await several(B);
 
             expect(xCache(await several(B, A))).toBe('STALE');
-            await refreshesDone();
+            await backgroundWorkDone();
             expect(xCache(await several(B, A))).toBe('HIT');
         });
     });
@@ -513,7 +506,7 @@ describe('Fastest Clears for several raids', () => {
         expect(xCache(response)).toBe('STALE');
         expect((await rows(response))[A]).toEqual(['1 slow 1800']);
 
-        await refreshesDone();
+        await backgroundWorkDone();
         const refreshed = await fastest();
         expect(xCache(refreshed)).toBe('HIT');
         expect((await rows(refreshed))[A]).toEqual(['1 quick 1200', '2 slow 1800']);
@@ -631,9 +624,9 @@ describe('Full Clears boards share one set of totals', () => {
     /** One statement per raid, one for the runs with no raid key, one for the names. */
     const BUILD_STATEMENTS = 15;
 
-    /** Every shape the page asks for: all raids, one, two, twelve, together and per raid. */
     const TWELVE = [...RAIDS_WITH_MASTER, 'the_desert_perpetual', 'deep_stone_crypt', 'garden_of_salvation', 'last_wish',
         'pantheon_calus_resplendent', 'pantheon_morgeth_surpassing'].join(',');
+    /** Every shape the page asks for: all raids, one, two, twelve, together and per raid. */
     const SHAPES: Record<string, string>[] = ['', 'vault_of_glass', 'salvations_edge,vault_of_glass', TWELVE].flatMap(
         (raids) => ['aggregate', 'individual'].map((mode) => ({ mode, raids })),
     );
@@ -657,6 +650,9 @@ describe('Full Clears boards share one set of totals', () => {
         if (body.entries) return { all: list(body.entries) };
         return Object.fromEntries(Object.entries(body.leaderboards!).map(([raid, board]) => [raid, list(board.entries)]));
     }
+
+    /** The boards of each of SHAPES, in its order. */
+    const everyShape = () => Promise.all(SHAPES.map(async (shape) => boards(await respond(shape))));
 
     it.each(SHAPES)('after one request for %j, every other shape and limit is a HIT', async (first) => {
         expect(xCache(await respond(first))).toBe('MISS');
@@ -728,7 +724,7 @@ describe('Full Clears boards share one set of totals', () => {
 
     describe('while the database is closed', () => {
         it('every board already cached is served as it was', async () => {
-            const before = await Promise.all(SHAPES.map(async (shape) => boards(await respond(shape))));
+            const before = await everyShape();
 
             await withDbQuiesced(async () => {
                 for (const [i, shape] of SHAPES.entries()) {
@@ -740,13 +736,13 @@ describe('Full Clears boards share one set of totals', () => {
         });
 
         it('a refresh that fails leaves the previous boards, and they refresh once it is open again', async () => {
-            const before = await Promise.all(SHAPES.map(async (shape) => boards(await respond(shape))));
+            const before = await everyShape();
             vi.advanceTimersByTime(STALE_MS);
             seedRun({ instanceId: '3', completedBy: ['new'] });
 
             await withDbQuiesced(async () => {
                 expect(xCache(await respond({}))).toBe('STALE');
-                await refreshesDone();
+                await backgroundWorkDone();
                 for (const [i, shape] of SHAPES.entries()) {
                     const response = await respond(shape);
                     expect(xCache(response)).toBe('STALE-ERROR');
@@ -754,7 +750,7 @@ describe('Full Clears boards share one set of totals', () => {
                 }
             });
 
-            await refreshesDone();
+            await backgroundWorkDone();
             const refreshed = await respond({});
             expect(xCache(refreshed)).toBe('HIT');
             expect(playersOn(await refreshed.json())).toContain('new');

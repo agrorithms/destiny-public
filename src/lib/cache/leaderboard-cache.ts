@@ -24,6 +24,7 @@ import { getDb } from '../db';
 import { CLEAR_TIME, COMPLETION, buildRaidFilterClause, type RaidFilters } from '../db/queries';
 import { getAllRaidDefinitions, getRaidKeysWithDifficulty } from '../bungie/manifest';
 import { envSeconds, envMs } from '../env';
+import { competitionRanks, formatDisplayName } from './leaderboard-rows';
 import { getOrCompute, hasUsableEntry, type CacheState } from './swr-cache';
 
 type SqlParam = string | number;
@@ -134,15 +135,6 @@ export function leaderboardCacheBand(hours: number): CacheBand {
 
 // ── Query runner ─────────────────────────────────────────────────────────────
 
-function formatDisplayName(
-    entry: Pick<LeaderboardDbRow, 'membershipId' | 'displayName' | 'bungieGlobalDisplayName' | 'bungieGlobalDisplayNameCode'>,
-): string {
-    if (entry.bungieGlobalDisplayName && entry.bungieGlobalDisplayNameCode) {
-        return `${entry.bungieGlobalDisplayName}#${String(entry.bungieGlobalDisplayNameCode).padStart(4, '0')}`;
-    }
-    return entry.bungieGlobalDisplayName || entry.displayName || entry.membershipId;
-}
-
 /**
  * Runs the leaderboard aggregation. Empty `raidKeys` = all raids (no filter);
  * a single key yields the same ranking as the per-raid individual query.
@@ -198,20 +190,14 @@ export function runLeaderboardRows(hours: number, raidKeys: string[], limit: num
     params.push(limit);
 
     const rows = db.prepare(query).all(...params) as LeaderboardDbRow[];
-    let prevCompletions = -1;
-    let prevRank = 0;
-    return rows.map((row, index) => {
-        const rank = row.completions === prevCompletions ? prevRank : index + 1;
-        prevCompletions = row.completions;
-        prevRank = rank;
-        return {
-            membershipId: row.membershipId,
-            membershipType: row.membershipType,
-            displayName: formatDisplayName(row),
-            completions: row.completions,
-            rank,
-        };
-    });
+    const ranks = competitionRanks(rows.map((row) => row.completions));
+    return rows.map((row, index) => ({
+        membershipId: row.membershipId,
+        membershipType: row.membershipType,
+        displayName: formatDisplayName(row),
+        completions: row.completions,
+        rank: ranks[index],
+    }));
 }
 
 interface FastestClearDbRow {
@@ -293,22 +279,16 @@ export function runFastestClearRows(hours: number, raidKey: string, limit: numbe
     `;
 
     const rows = db.prepare(query).all(cutoff, raidKey, ...filterParams, limit) as FastestClearDbRow[];
-    let prevClearTime = -1;
-    let prevRank = 0;
-    return rows.map((row, index) => {
-        const rank = row.clearTimeSeconds === prevClearTime ? prevRank : index + 1;
-        prevClearTime = row.clearTimeSeconds;
-        prevRank = rank;
-        return {
-            membershipId: row.membershipId,
-            membershipType: row.membershipType,
-            displayName: formatDisplayName(row),
-            clearTimeSeconds: row.clearTimeSeconds,
-            instanceId: row.instanceId,
-            endedAt: row.endedAt,
-            rank,
-        };
-    });
+    const ranks = competitionRanks(rows.map((row) => row.clearTimeSeconds));
+    return rows.map((row, index) => ({
+        membershipId: row.membershipId,
+        membershipType: row.membershipType,
+        displayName: formatDisplayName(row),
+        clearTimeSeconds: row.clearTimeSeconds,
+        instanceId: row.instanceId,
+        endedAt: row.endedAt,
+        rank: ranks[index],
+    }));
 }
 
 const yieldTick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));

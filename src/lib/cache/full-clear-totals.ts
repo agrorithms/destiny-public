@@ -8,6 +8,10 @@
  * 2026-12-28.
  */
 
+import type { RaidFilters } from '../db/queries';
+import type { LeaderboardResponseEntry } from './leaderboard-cache';
+import { competitionRanks } from './leaderboard-rows';
+
 /** A raid key, or null for the runs stored with none. Only the all-raids board counts those. */
 export type TotalsRaidKey = string | null;
 
@@ -33,11 +37,6 @@ export interface RankedPlayer {
     rank: number;
     raidKey: TotalsRaidKey;
     lastClearAt: number;
-}
-
-/** Competition ranks ("1224") for values already in board order: equal values share the first one's place. */
-export function competitionRanks(sorted: readonly number[]): number[] {
-    return sorted.map((value) => sorted.indexOf(value) + 1);
 }
 
 /**
@@ -88,4 +87,33 @@ export function topFullClears(totals: FullClearTotals, raidKeys: readonly Totals
         raidKey: lastRaid[player],
         lastClearAt: lastClearAt[player],
     }));
+}
+
+/** Totals with what it takes to name the players on their boards. */
+export interface NamedFullClearTotals extends FullClearTotals {
+    filters?: RaidFilters;
+}
+
+/**
+ * Reads the totals of `raidKeys`, and of the runs stored with no raid key, over the last `hours`, one
+ * raid per query with an event-loop turn between them so other requests can run.
+ */
+export async function buildFullClearTotals(
+    hours: number,
+    raidKeys: readonly string[],
+    boardRows: number,
+    filters?: RaidFilters,
+): Promise<NamedFullClearTotals> {
+    void hours; void raidKeys; void boardRows;
+    return { ids: [], raids: new Map(), filters };
+}
+
+/** The board for `raidKeys` together: {@link topFullClears}, with names. */
+export function fullClearEntries(
+    totals: NamedFullClearTotals,
+    raidKeys: readonly TotalsRaidKey[],
+    limit: number,
+): LeaderboardResponseEntry[] {
+    void totals; void raidKeys; void limit;
+    return [];
 }

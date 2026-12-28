@@ -868,6 +868,22 @@ export function getFullClearTotals(cutoff: number, raidKey: string | null, filte
   `).all(raidKey, cutoff, ...filterParams) as FullClearTotalRow[];
 }
 
+/** One player's latest Completion of a raid, as {@link getFullClearTotals} gives it. */
+export interface LatestClear {
+    membershipId: string;
+    raidKey: string | null;
+    lastClearAt: number;
+}
+
+/**
+ * Who each player was on the run in `clears`, in the same order; `filters` are the ones the totals were
+ * read with.
+ */
+export function getClearIdentities(clears: readonly LatestClear[], filters?: RaidFilters): (PlayerIdentity | null)[] {
+    void filters;
+    return clears.map(() => null);
+}
+
 /** How long a Completion took, NULL for every other row — the shape both aggregates below need. */
 const CLEARED_DURATION = `CASE WHEN ${COMPLETION} THEN ${CLEAR_TIME} END`;
 

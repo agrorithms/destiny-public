@@ -1,11 +1,8 @@
 /** What both leaderboards do to a row, whichever query it came from: name the player and rank them. */
 
-export function formatDisplayName(entry: {
-    membershipId: string;
-    displayName: string | null;
-    bungieGlobalDisplayName: string | null;
-    bungieGlobalDisplayNameCode: number | null;
-}): string {
+import type { BungieDisplayNameParts } from '../bungie/display-name';
+
+export function formatDisplayName(entry: BungieDisplayNameParts): string {
     if (entry.bungieGlobalDisplayName && entry.bungieGlobalDisplayNameCode) {
         return `${entry.bungieGlobalDisplayName}#${String(entry.bungieGlobalDisplayNameCode).padStart(4, '0')}`;
     }

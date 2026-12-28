@@ -9,6 +9,7 @@
  */
 
 import { getClearIdentities, getFullClearTotals, type PlayerIdentity, type RaidFilters } from '../db/queries';
+import { hoursAgo, yieldTick } from '../utils/helpers';
 import type { LeaderboardResponseEntry } from './leaderboard-cache';
 import { competitionRanks, formatDisplayName } from './leaderboard-rows';
 
@@ -106,11 +107,6 @@ function nameKey(player: RankedPlayer): string {
     return `${player.raidKey}|${player.membershipId}`;
 }
 
-/** Lets whatever else is waiting on the event loop run. */
-export function yieldTick(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
-
 /**
  * Reads the totals of `raidKeys`, and of the runs stored with no raid key, over the last `hours`, one
  * raid per query with an event-loop turn between them so other requests can run.
@@ -126,7 +122,7 @@ export async function buildFullClearTotals(
     filters?: RaidFilters,
 ): Promise<NamedFullClearTotals> {
     // One cutoff for every raid, though their queries run at different times.
-    const cutoff = Math.floor((Date.now() - hours * 60 * 60 * 1000) / 1000);
+    const cutoff = hoursAgo(hours);
     const allRaids: TotalsRaidKey[] = [...raidKeys, null];
     const numbers = new Map<string, number>();
     const numberOf = (membershipId: string): number => {

@@ -16,7 +16,8 @@ import { getDb } from '../db';
 import { CLEAR_TIME, COMPLETION, buildRaidFilterClause, type RaidFilters } from '../db/queries';
 import { getAllRaidDefinitions, getRaidKeysWithDifficulty } from '../bungie/manifest';
 import { envSeconds, envMs } from '../env';
-import { buildFullClearTotals, fullClearEntries, yieldTick } from './full-clear-totals';
+import { hoursAgo, yieldTick } from '../utils/helpers';
+import { buildFullClearTotals, fullClearEntries } from './full-clear-totals';
 import { competitionRanks, formatDisplayName } from './leaderboard-rows';
 import { getOrCompute, hasUsableEntry, type CacheState } from './swr-cache';
 
@@ -132,13 +133,12 @@ export function leaderboardCacheBand(hours: number): CacheBand {
 // ── Query runner ─────────────────────────────────────────────────────────────
 
 /**
- * Runs the leaderboard aggregation. Empty `raidKeys` = all raids (no filter);
- * a single key yields the same ranking as the per-raid individual query.
+ * Runs the leaderboard aggregation. Empty `raidKeys` = all raids (no filter).
  * Only Completions count.
  */
 export function runLeaderboardRows(hours: number, raidKeys: string[], limit: number, filters?: RaidFilters): LeaderboardResponseEntry[] {
     const db = getDb();
-    const cutoff = Math.floor((Date.now() - hours * 60 * 60 * 1000) / 1000);
+    const cutoff = hoursAgo(hours);
 
     // CROSS JOIN, not JOIN: in SQLite it fixes `pgcrs` as the outer table and still lets the
     // planner pick its index. With fresh statistics (ANALYZE) the planner would rather walk
@@ -233,7 +233,7 @@ export interface FastestClearEntry {
  */
 export function runFastestClearRows(hours: number, raidKey: string, limit: number, filters?: RaidFilters): FastestClearEntry[] {
     const db = getDb();
-    const cutoff = Math.floor((Date.now() - hours * 60 * 60 * 1000) / 1000);
+    const cutoff = hoursAgo(hours);
     const { clause: filterClause, params: filterParams } = buildRaidFilterClause(filters);
 
     // The window picks each player's own best run; within one player's equal times, the
@@ -289,6 +289,15 @@ export function runFastestClearRows(hours: number, raidKey: string, limit: numbe
 
 // ── Envelope builders ────────────────────────────────────────────────────────
 
+/** One board per raid, in the order of `raidKeys`. */
+function perRaidBoards<E>(raidKeys: string[], entriesOf: (raidKey: string) => E[]): Record<string, IndividualLeaderboard<E>> {
+    const allRaids = getAllRaidDefinitions();
+    return Object.fromEntries(raidKeys.map((raidKey) => [
+        raidKey,
+        { raidKey, raidName: allRaids[raidKey].name, entries: entriesOf(raidKey) },
+    ]));
+}
+
 function aggregateBody(hours: number, raidKeys: string[], entries: LeaderboardResponseEntry[]): unknown {
     return { mode: 'aggregate', hours, fullClearsOnly: true, raidKeys, entries };
 }
@@ -338,7 +347,6 @@ export function filterKeySuffix(filters?: RaidFilters): string {
  * only for a selection in which no raid has a version at the chosen Difficulty.
  */
 export async function getLeaderboardResponse(request: LeaderboardRequest): Promise<LeaderboardResult> {
-    const allRaids = getAllRaidDefinitions();
     const band = leaderboardCacheBand(request.hours);
 
     // Under a Difficulty, a raid with no version at it has no board at all (#41, decision 6),
@@ -346,7 +354,7 @@ export async function getLeaderboardResponse(request: LeaderboardRequest): Promi
     // keeps its empty board: the two are different answers.
     const allKeys = request.filters?.difficulty
         ? getRaidKeysWithDifficulty(request.filters.difficulty)
-        : Object.keys(allRaids);
+        : Object.keys(getAllRaidDefinitions());
     const raidKeys = request.raidKeys.filter((key) => allKeys.includes(key));
     if (request.raidKeys.length > 0 && raidKeys.length === 0) {
         // Every selected raid lacks the version, which an empty selection would read as "all".
@@ -366,15 +374,12 @@ export async function getLeaderboardResponse(request: LeaderboardRequest): Promi
     );
 
     if (request.mode === 'individual') {
-        const boards: Record<string, IndividualLeaderboard> = {};
-        for (const raidKey of selected) {
-            boards[raidKey] = { raidKey, raidName: allRaids[raidKey].name, entries: fullClearEntries(totals, [raidKey], limit) };
-        }
+        const boards = perRaidBoards(selected, (raidKey) => fullClearEntries(totals, [raidKey], limit));
         return { body: individualBody(hours, selected, boards), state, band };
     }
 
-    // All raids together also counts the runs stored with no raid key.
-    const entries = fullClearEntries(totals, isAll ? [...allKeys, null] : selected, limit);
+    // Everything the totals hold: all raids together also counts the runs stored with no raid key.
+    const entries = fullClearEntries(totals, isAll ? [...totals.raids.keys()] : selected, limit);
     return { body: aggregateBody(hours, selected, entries), state, band };
 }
 
@@ -404,7 +409,6 @@ async function getFastestResponse(
     raidKeys: string[],
     band: CacheBand,
 ): Promise<LeaderboardResult> {
-    const allRaids = getAllRaidDefinitions();
     const fSuffix = filterKeySuffix(req.filters);
     const results = new Map<string, { value: FastestClearEntry[]; state: CacheState }>();
     const keyFor = (raidKey: string) => `fastest-single|${req.hours}|${raidKey}${fSuffix}`;
@@ -426,11 +430,7 @@ async function getFastestResponse(
     }
 
     // Filled in the selection's order, whichever were read first: it is the order the page shows.
-    const boards: Record<string, IndividualLeaderboard<FastestClearEntry>> = {};
-    for (const raidKey of raidKeys) {
-        const entries = results.get(raidKey)!.value.slice(0, req.limit);
-        boards[raidKey] = { raidKey, raidName: allRaids[raidKey].name, entries };
-    }
+    const boards = perRaidBoards(raidKeys, (raidKey) => results.get(raidKey)!.value.slice(0, req.limit));
     const state = combinedState([...results.values()].map((result) => result.state));
     return { body: fastestBody(req.hours, raidKeys, boards), state, band };
 }

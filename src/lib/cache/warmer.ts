@@ -11,7 +11,7 @@
  * Refreshes run sequentially with a short stagger, and the totals pause between
  * raids, so the synchronous SQLite queries don't stall the event loop in one burst.
  */
-import { getLeaderboardResponse, WARM_WINDOWS } from './leaderboard-cache';
+import { getLeaderboardResponse, MAX_LEADERBOARD_ROWS, WARM_WINDOWS } from './leaderboard-cache';
 
 const GLOBAL_KEY = '__destinyFarmFinderLeaderboardWarmer__';
 
@@ -24,7 +24,7 @@ function staggerMs(): number {
 
 async function warmOne(hours: number): Promise<void> {
     try {
-        await getLeaderboardResponse({ mode: 'aggregate', hours, raidKeys: [], limit: 100 });
+        await getLeaderboardResponse({ mode: 'aggregate', hours, raidKeys: [], limit: MAX_LEADERBOARD_ROWS });
     } catch (error) {
         // Maintenance / transient errors are expected; serve-stale-on-error keeps
         // the previous value live. Log lightly and move on.

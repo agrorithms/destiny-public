@@ -15,7 +15,7 @@
  *
  * Background refreshes go through one queue per process and run one at a time, with
  * an event-loop turn between them. One request can find many entries stale (a
- * leaderboard of every raid reads one per raid), and their synchronous queries run
+ * Fastest Clears answer reads one per raid), and their synchronous queries run
  * back to back would block the process for the sum of them.
  */
 

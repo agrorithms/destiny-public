@@ -167,6 +167,12 @@ async function computeBlocking<T>(key: string, compute: () => T | Promise<T>): P
     return computeAndStore(store, key, compute);
 }
 
+/** Whether a read of `key` would be answered at once, fresh or stale, rather than computing it. */
+export function hasUsableEntry(key: string, opts: SwrOptions): boolean {
+    const entry = getStore().values.get(key);
+    return entry !== undefined && Date.now() - entry.storedAt <= opts.staleMs;
+}
+
 export async function getOrCompute<T>(
     key: string,
     opts: SwrOptions,

@@ -54,6 +54,7 @@ export function topFullClears(totals: FullClearTotals, raidKeys: readonly Totals
     // Plain loops: this runs on every request, and forEach took nearly twice as long.
     const selected = [...totals.raids].filter(([raidKey]) => raidKeys.includes(raidKey));
     for (const [raidIndex, [, raid]] of selected.entries()) {
+        // Stryker disable next-line EqualityOperator: one step past the end reads undefined, and what it writes is on no player
         for (let i = 0; i < raid.players.length; i++) {
             const player = raid.players[i];
             completions[player] += raid.completions[i];
@@ -66,7 +67,9 @@ export function topFullClears(totals: FullClearTotals, raidKeys: readonly Totals
 
     const isBefore = (a: number, b: number): boolean => {
         const lead = completions[a] - completions[b] || lastClearAt[b] - lastClearAt[a];
-        return lead > 0 || (lead === 0 && ids[a] < ids[b]);
+        if (lead !== 0) return lead > 0;
+        // Stryker disable next-line EqualityOperator: two players never share an id
+        return ids[a] < ids[b];
     };
 
     // Insertion into a short sorted list: nearly every player is behind its last place and stops there,
@@ -75,6 +78,7 @@ export function topFullClears(totals: FullClearTotals, raidKeys: readonly Totals
     for (let player = 0; player < ids.length; player++) {
         if (completions[player] === 0) continue;
         let place = top.length;
+        // Stryker disable next-line ConditionalExpression,EqualityOperator: no player is before a missing one, so it stops at 0 anyway
         while (place > 0 && isBefore(player, top[place - 1])) place--;
         top.splice(place, 0, player);
         if (top.length > limit) top.pop();

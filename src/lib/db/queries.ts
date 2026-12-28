@@ -848,8 +848,24 @@ export interface FullClearTotalRow {
  * `raidKey` means the runs stored with no raid key.
  */
 export function getFullClearTotals(cutoff: number, raidKey: string | null, filters?: RaidFilters): FullClearTotalRow[] {
-    void cutoff; void raidKey; void filters;
-    return [];
+    const { clause: filterClause, params: filterParams } = buildRaidFilterClause(filters);
+
+    // `IS`, not `=`, so a null raid key matches; it uses the same index. CROSS JOIN fixes pgcrs as the
+    // outer table on purpose, as in runLeaderboardRows (leaderboard-cache.ts). A run holds one row per
+    // player, so COUNT(*) counts runs.
+    return getDb().prepare(`
+    SELECT
+      pp.membership_id as membershipId,
+      COUNT(*) as completions,
+      MAX(p.ended_at) as lastClearAt
+    FROM pgcrs p
+    CROSS JOIN pgcr_players pp ON pp.instance_id = p.instance_id
+    WHERE p.raid_key IS ?
+      AND p.ended_at >= ?
+      AND ${COMPLETION}
+      ${filterClause}
+    GROUP BY pp.membership_id
+  `).all(raidKey, cutoff, ...filterParams) as FullClearTotalRow[];
 }
 
 /** How long a Completion took, NULL for every other row — the shape both aggregates below need. */

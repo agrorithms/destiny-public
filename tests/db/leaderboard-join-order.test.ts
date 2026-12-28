@@ -78,4 +78,28 @@ describe('the per-raid Full Clears totals join order', () => {
         // The raid, the cutoff, and the filter's own.
         expectPgcrsReadFirst(['salvations_edge', 0, ...filterParams]);
     });
+
+    // With no statistics the raid key alone puts pgcrs first, so the tests above pass unpinned too.
+    // These invented ones make pgcr_players look tiny: only `CROSS JOIN` keeps the order here.
+    it('reads pgcrs before pgcr_players even when the statistics favour pgcr_players', () => {
+        const db = testDb();
+        db.exec('ANALYZE');
+        try {
+            db.exec(`
+                DELETE FROM sqlite_stat1;
+                INSERT INTO sqlite_stat1 VALUES
+                  ('pgcrs', 'idx_pgcrs_raid_ended', '1000000 300000 1'),
+                  ('pgcrs', 'sqlite_autoindex_pgcrs_1', '1000000 1'),
+                  ('pgcr_players', 'idx_pgcr_players_member_completed_instance', '10 3 2 1');
+                ANALYZE sqlite_schema;
+            `);
+
+            getFullClearTotals(0, 'salvations_edge');
+
+            expectPgcrsReadFirst(['salvations_edge', 0]);
+        } finally {
+            // The connection is shared by the whole file, and the other tests need no statistics.
+            db.exec('DELETE FROM sqlite_stat1; ANALYZE sqlite_schema;');
+        }
+    });
 });

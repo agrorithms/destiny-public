@@ -305,7 +305,8 @@ scopes in one sweep and caches them as one value per range (ADR 0009), and nothi
   less; 10 ms was borderline and 20 ms worked on every run. 100 ms is headroom, and costs nothing
   beside queries of seconds. The pause is inside the compute function, so a cache hit never
   pauses, which is also what puts a warm board in the first HTML. A stale entry's background
-  refresh pauses too, harmlessly.
+  refresh pauses too *(since 2026-12-28 background refreshes share one queue, so the ones behind it
+  wait that long as well)*.
 
 Three smaller results, measured on a scratch copy of `data/raid-tracker.backup-2026-11-05.db`, x86,
 cold meaning the file evicted from the page cache (`posix_fadvise(DONTNEED)`, checked with

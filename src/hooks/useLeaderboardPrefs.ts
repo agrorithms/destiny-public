@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { DIFFICULTIES, type Difficulty } from '@/lib/bungie/difficulty';
+import { PLAYER_FILTERS, type PlayersFilter } from '@/lib/player-filters';
 import { DEFAULT_TIME_RANGE_HOURS, isTimeRangePreset } from '@/lib/time-range';
 
 const VIEW_MODE_KEY = 'destiny-farm-finder-view-mode';
@@ -14,9 +15,8 @@ const LEADERBOARD_SIZE_OPTIONS = [6, 12, 25, 50, 75, 100] as const;
 
 /** '' is All. A value stored before Epic existed ('normal', 'master') is still one of these. */
 export type DifficultyFilter = '' | Difficulty;
-export type PlayersFilter = '' | '1' | '2' | '3' | 'lowman';
 const VALID_DIFFICULTY: DifficultyFilter[] = ['', ...DIFFICULTIES];
-const VALID_PLAYERS: PlayersFilter[] = ['', '1', '2', '3', 'lowman'];
+const VALID_PLAYERS: PlayersFilter[] = ['', ...PLAYER_FILTERS.map((filter) => filter.value)];
 export const PROFILE_COMPLETIONS_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 
 /**

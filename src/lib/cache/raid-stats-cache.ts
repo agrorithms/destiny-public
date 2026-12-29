@@ -17,7 +17,7 @@
  * or one of 5 ms or less, 10 ms was borderline and 20 ms worked on every run. 100 ms is headroom for
  * the ARM box and load, and costs nothing beside queries of seconds. It sits inside the compute
  * function, so a cache hit never pauses — which is also what puts a warm panel in the first HTML.
- * A stale entry's background refresh pauses too, harmlessly.
+ * A stale entry's background refresh pauses too, and the refreshes queued behind it wait that long.
  */
 
 import { envSeconds } from '../env';

@@ -6,11 +6,12 @@ import LeaderboardTable, { type LeaderboardMetric, type RowMovement } from '@/co
 import TimeSlider, { formatTimeRange } from '@/components/TimeSlider';
 import { useRaidFilter } from '@/hooks/useRaidFilter';
 import { useReportPageLiveStatus } from '@/hooks/usePageLiveStatus';
-import { useViewMode, useTimeRange, useLeaderboardSize, useDifficultyFilter, usePlayersFilter, type DifficultyFilter, type PlayersFilter } from '@/hooks/useLeaderboardPrefs';
+import { useViewMode, useTimeRange, useLeaderboardSize, useDifficultyFilter, usePlayersFilter, type DifficultyFilter } from '@/hooks/useLeaderboardPrefs';
 import type { FastestClearEntry, IndividualLeaderboard, LeaderboardResponseEntry } from '@/lib/cache/leaderboard-cache';
 import { parseLeaderboardBoard } from './leaderboard-board';
 import { LeaderboardTabs } from './LeaderboardTabs';
 import { DIFFICULTIES, DIFFICULTY_LABELS } from '@/lib/bungie/difficulty';
+import { PLAYER_FILTERS, type PlayersFilter } from '@/lib/player-filters';
 
 interface RaidOption {
     key: string;
@@ -203,10 +204,9 @@ export default function LeaderboardPage({
             if (difficulty) {
                 params.set('difficulty', difficulty);
             }
-            if (playersFilter === 'lowman') {
-                params.set('maxPlayers', '3');
-            } else if (playersFilter) {
-                params.set('exactPlayers', playersFilter);
+            const selectedFilter = PLAYER_FILTERS.find((filter) => filter.value === playersFilter);
+            if (selectedFilter) {
+                params.set(selectedFilter.param, selectedFilter.players.toString());
             }
 
             const response = await fetch(`/api/leaderboard?${params}`, {
@@ -359,17 +359,15 @@ export default function LeaderboardPage({
 
                     {/* Players Filter */}
                     <div>
-                        <label className="block text-xs ui-text-muted mb-1">Players</label>
+                        <label htmlFor="leaderboard-players" className="block text-xs ui-text-muted mb-1">Players</label>
                         <select
+                            id="leaderboard-players"
                             value={playersFilter}
                             onChange={(e) => setPlayersFilter(e.target.value as PlayersFilter)}
                             className="px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 ui-toggle-idle"
                         >
                             <option value="">All</option>
-                            <option value="1">Solo</option>
-                            <option value="2">Duo</option>
-                            <option value="3">Trio</option>
-                            <option value="lowman">Any Lowman</option>
+                            {PLAYER_FILTERS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                         </select>
                     </div>
 

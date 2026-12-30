@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { NextRequest } from 'next/server';
-import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { GET as activeSessions } from '@/app/api/active-sessions/route';
 import { GET as leaderboard } from '@/app/api/leaderboard/route';
 import { GET as liveStats } from '@/app/api/live-stats/route';
@@ -20,12 +20,18 @@ import { withDbQuiesced } from '../helpers/db-quiesce';
 
 const ERROR = 'cleanup-error-marker: unable to open /srv/app/data/raid-tracker.db';
 
-const ROUTES: Array<[string, () => Promise<Response>]> = [
-    ['/api/status', () => status()],
-    ['/api/live-stats', () => liveStats()],
-    ['/api/recent-finishes', () => recentFinishes()],
-    ['/api/active-sessions', () => activeSessions(new NextRequest('http://localhost/api/active-sessions'))],
-    ['/api/leaderboard', () => leaderboard(new NextRequest('http://localhost/api/leaderboard'))],
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Every public route that reads the maintenance state or a snapshot; a new one belongs here. The last
+ * column is what tells its closed-database answer from one kept in memory.
+ */
+const ROUTES: Array<[string, () => Promise<Response>, Record<string, unknown>]> = [
+    ['/api/status', () => status(), { maintenanceSnapshot: true }],
+    ['/api/live-stats', () => liveStats(), { maintenance: true }],
+    ['/api/recent-finishes', () => recentFinishes(), { notice: 'unavailable' }],
+    ['/api/active-sessions', () => activeSessions(new NextRequest('http://localhost/api/active-sessions')), { maintenance: true }],
+    ['/api/leaderboard', () => leaderboard(new NextRequest('http://localhost/api/leaderboard')), { maintenance: true, snapshotGeneratedAt: expect.any(Number) }],
 ];
 
 beforeEach(() => {
@@ -36,6 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    vi.useRealTimers();
     resetMaintenanceState();
     removeMaintenanceSnapshots();
 });
@@ -45,7 +52,7 @@ function expectNoError(text: string): void {
     expect(text).not.toContain('cleanupError');
 }
 
-describe.each(ROUTES)('%s', (_path, get) => {
+describe.each(ROUTES)('%s', (_path, get, closedAnswer) => {
     it('leaves out why the last cleanup failed', async () => {
         const response = await get();
         expect(response.status).not.toBe(500);
@@ -53,19 +60,16 @@ describe.each(ROUTES)('%s', (_path, get) => {
     });
 
     it('leaves it out while the database is closed', async () => {
-        const response = await withDbQuiesced(get);
-        expect(response.status).not.toBe(500);
-        expectNoError(await response.text());
-    });
-});
+        // Some routes keep their last answer in memory, and the test above filled it. A day on, none is usable.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(Date.now() + DAY);
 
-// The case above is answered from memory, which the open-database one filled. A window nobody has
-// asked for yet is answered from the snapshot.
-it('/api/leaderboard drawn from its snapshot leaves it out', async () => {
-    const request = new NextRequest('http://localhost/api/leaderboard?hours=168');
-    const text = await withDbQuiesced(async () => (await leaderboard(request)).text());
-    expect(JSON.parse(text)).toMatchObject({ maintenance: true, requestedHours: 168 });
-    expectNoError(text);
+        const response = await withDbQuiesced(get);
+        expect(response.status).toBe(200);
+        const text = await response.text();
+        expect(JSON.parse(text)).toMatchObject(closedAnswer);
+        expectNoError(text);
+    });
 });
 
 it.each(['status', 'admin-stats', 'leaderboard'])('the %s snapshot leaves it out', (name) => {

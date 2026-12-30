@@ -9,8 +9,9 @@ import { withDbQuiesced } from '../helpers/db-quiesce';
 import { seedRunEndingAt } from '../helpers/seed';
 
 /**
- * GET /api/status word for word: every field, its order, the HTTP status and the caching. Monitoring
- * outside this repo reads it, so a field added, dropped or renamed by accident should fail here.
+ * GET /api/status word for word: every field, its order, the HTTP status and the caching. It is the
+ * public health endpoint and its body must not change by accident, so a field added, dropped or
+ * renamed should fail here.
  * What makes the verdict ok, degraded or maintenance is status.test.ts's.
  */
 

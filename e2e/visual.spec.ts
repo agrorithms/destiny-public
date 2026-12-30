@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page, Request } from '@playwright/test';
 import { recordBungieMaintenancePause } from '../src/lib/bungie/maintenance';
+import { updateMaintenanceState } from '../src/lib/maintenance/state';
 import { resetMaintenanceState } from '../tests/helpers/bungie-maintenance';
+import { clearCrawlerSignals, setCrawlerSignal } from '../tests/helpers/crawler-state';
 import { expect, test } from './support/test-fixtures';
+import { E2E_ADMIN_PASSWORD, E2E_ADMIN_USERNAME } from './support/server';
 import { LEADERBOARD_PLAYERS, removeRecentFinishes } from './support/seed-world';
 import { seedListedRecentFinishes } from './support/recent-finishes';
 import { VISUAL_CHECK_DIR } from './support/visual-check-dir';
@@ -27,6 +30,9 @@ import { expectNoOverflow } from './support/viewport';
 // does not depend on the machine it was taken on.
 test.use({ timezoneId: 'UTC' });
 
+// For /admin/stats. Playwright sends it only to a page that asks for a login.
+test.use({ httpCredentials: { username: E2E_ADMIN_USERNAME, password: E2E_ADMIN_PASSWORD } });
+
 const APP = path.join('src', 'app');
 const VISUAL_DIR = path.join(process.cwd(), VISUAL_CHECK_DIR);
 
@@ -48,8 +54,12 @@ const DYNAMIC_ROUTE_FIXTURES: Record<string, string> = {
  *
  * `home-maintenance` is the homepage again, during a Maintenance Pause (#314): the site-wide banner and the
  * Just Finished panel's message say similar things, and only a human can say whether both should.
+ *
+ * `admin-stats-failed-cleanup` is the admin page with every line of its Maintenance card: a pause in force and a
+ * cleanup that failed, with its error. A Heartbeat too, because its age and time are the longest text in the status bar.
  */
 const EXTRA_ROUTES: Route[] = [
+    { slug: 'admin-stats-failed-cleanup', path: '/admin/stats', during: (_page, run) => withFailedCleanup(run) },
     { slug: 'home-maintenance', path: '/', during: (page, run) => withMaintenancePause(() => withRecentFinishes(page, run)) },
     { slug: 'activity-24h', path: '/activity?range=24h' },
     { slug: 'activity-30d', path: '/activity?range=30d' },
@@ -57,9 +67,6 @@ const EXTRA_ROUTES: Route[] = [
     { slug: 'activity-stats', path: '/activity?view=stats' },
     { slug: 'activity-stats-30d', path: '/activity?range=30d&view=stats' },
 ];
-
-/** Behind a login, which these screenshots don't send. */
-const SKIPPED_ROUTES = new Set(['/admin/stats']);
 
 interface Route {
     /** Folder- and filename-safe name: `home`, `active-sessions`, `player`. */
@@ -74,7 +81,6 @@ function allRoutes(): Route[] {
     const routes: Route[] = [];
     for (const page of pages) {
         const pattern = '/' + path.dirname(page).split(path.sep).filter((s) => s && s !== '.').join('/');
-        if (SKIPPED_ROUTES.has(pattern)) continue;
 
         let url = pattern;
         if (pattern.includes('[')) {
@@ -110,6 +116,25 @@ async function withMaintenancePause(run: () => Promise<void>): Promise<void> {
     } finally {
         resetMaintenanceState();
     }
+}
+
+/** A Maintenance Pause whose Downtime Cleanup failed, and a crawler that has given a Heartbeat, for as long as `run` takes. */
+async function withFailedCleanup(run: () => Promise<void>): Promise<void> {
+    await withMaintenancePause(async () => {
+        updateMaintenanceState((state) => ({
+            ...state,
+            cleanupStatus: 'failed',
+            cleanupStartedAt: Date.now() - 60_000,
+            cleanupFinishedAt: Date.now() - 30_000,
+            cleanupError: 'unable to open database file /srv/destiny-farm-finder/data/raid-tracker.db',
+        }));
+        setCrawlerSignal('heartbeat', new Date());
+        try {
+            await run();
+        } finally {
+            clearCrawlerSignals('heartbeat');
+        }
+    });
 }
 
 /** How long no request may be awaiting its response before the page counts as drawn. */

@@ -149,6 +149,10 @@ describe('the wait after a query that failed', () => {
         vi.useFakeTimers({ toFake: ['Date'] });
     });
 
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
     const readFullClears = async () => {
         const { value, state } = await readRaidStatsScope(24, 'fullClear');
         return { sampleSize: value?.get(RAID)?.sampleSize, state };
@@ -159,6 +163,18 @@ describe('the wait after a query that failed', () => {
         await withDbQuiesced(() => expect(readFullClears()).rejects.toThrow(DatabaseMaintenanceError));
 
         vi.advanceTimersByTime(WAIT_MS - 1);
+        await expect(readFullClears()).rejects.toThrow(DatabaseMaintenanceError);
+
+        vi.advanceTimersByTime(1);
+        expect(await readFullClears()).toEqual({ sampleSize: 1, state: 'miss' });
+    });
+
+    it('is as long as CACHE_NEGATIVE_MS says', async () => {
+        vi.stubEnv('CACHE_NEGATIVE_MS', '5000');
+        seedFullClear('1');
+        await withDbQuiesced(() => expect(readFullClears()).rejects.toThrow(DatabaseMaintenanceError));
+
+        vi.advanceTimersByTime(4_999);
         await expect(readFullClears()).rejects.toThrow(DatabaseMaintenanceError);
 
         vi.advanceTimersByTime(1);

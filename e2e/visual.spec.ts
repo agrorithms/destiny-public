@@ -58,7 +58,7 @@ const EXTRA_ROUTES: Route[] = [
     { slug: 'activity-stats-30d', path: '/activity?range=30d&view=stats' },
 ];
 
-/** Behind basic auth, which the e2e server sets no credentials for. */
+/** Behind a login, which these screenshots don't send. */
 const SKIPPED_ROUTES = new Set(['/admin/stats']);
 
 interface Route {

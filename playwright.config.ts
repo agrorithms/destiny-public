@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { E2E_PAGE_TOKEN_SECRET, FIXTURE_DB_ENV_KEYS, mintFixtureDbPath } from './e2e/support/fixture-db';
-import { E2E_BASE_URL, E2E_PORT } from './e2e/support/server';
+import { E2E_ADMIN_PASSWORD, E2E_ADMIN_USERNAME, E2E_BASE_URL, E2E_PORT } from './e2e/support/server';
 
 /**
  * Browser tests. Vitest owns `.test.ts`; this owns `.spec.ts` under e2e/, and
@@ -200,6 +200,10 @@ export default defineConfig({
             // loads .env, and only a value set in webServer.env overrides it for
             // the child. See E2E_PAGE_TOKEN_SECRET.
             PAGE_TOKEN_SECRET: E2E_PAGE_TOKEN_SECRET,
+
+            // The admin page's login, explicit for the same reason. See E2E_ADMIN_USERNAME.
+            ADMIN_STATS_USERNAME: E2E_ADMIN_USERNAME,
+            ADMIN_STATS_PASSWORD: E2E_ADMIN_PASSWORD,
         },
     },
 });

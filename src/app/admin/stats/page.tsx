@@ -1,17 +1,12 @@
-import { getSystemStats, type SystemStats } from '@/lib/system-stats';
-import { isDatabaseMaintenanceError } from '@/lib/db';
-import { readAdminStatsSnapshot } from '@/lib/maintenance/snapshots';
-import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { getScannerLag, isScannerBehind } from '@/lib/scanner-lag';
+import { isSessionHeartbeatStale } from '@/lib/session-heartbeat';
+import type { MaintenanceState } from '@/lib/maintenance/state';
+import { formatSecondsAgo } from '@/lib/utils/helpers';
+import { formatHeartbeat, formatUtc } from './format';
+import { describeMaintenance } from './maintenance-card';
+import { readAdminStats } from './read-stats';
 
 export const dynamic = 'force-dynamic';
-
-function formatSecondsAgo(seconds: number | null): string {
-    if (seconds === null) return 'never';
-    if (seconds < 60) return `${seconds}s ago`;
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-    return `${Math.floor(seconds / 3600)}h ago`;
-}
 
 function formatDuration(seconds: number): string {
     if (seconds < 60) return `${seconds}s`;
@@ -21,61 +16,47 @@ function formatDuration(seconds: number): string {
     return `${hours}h ${minutes}m`;
 }
 
+function MaintenanceCard({ maintenance }: { maintenance: MaintenanceState }) {
+    return (
+        <section aria-labelledby="maintenance-heading" className="ui-card p-4">
+            <h2 id="maintenance-heading" className="text-lg font-semibold ui-text-primary mb-3">Maintenance</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                {/* A cleanup error can hold a long path, which has nowhere to wrap by itself. */}
+                {describeMaintenance(maintenance).map(({ label, value }) => (
+                    <div key={label} className="ui-text-secondary wrap-anywhere">{label}: <span className="ui-text-primary">{value}</span></div>
+                ))}
+            </div>
+        </section>
+    );
+}
+
 export default async function AdminStatsPage() {
-    let stats: SystemStats;
-    let showingSnapshot = false;
-    let snapshotGeneratedAt: number | null = null;
+    const { stats, snapshotGeneratedAt, maintenance } = readAdminStats();
 
-    try {
-        stats = getSystemStats();
-    } catch (error) {
-        if (!isDatabaseMaintenanceError(error)) {
-            throw error;
-        }
-
-        const snapshot = readAdminStatsSnapshot();
-        const maintenance = getBungieMaintenanceStatus();
-
-        if (!snapshot?.data) {
-            return (
-                <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
-                    <h1 className="text-3xl font-bold ui-text-primary">Admin Stats</h1>
-                    <div className="ui-card p-4 text-sm text-red-700 dark:text-red-400">
-                        Database maintenance is in progress. Live admin stats are temporarily unavailable.
-                    </div>
+    if (!stats) {
+        return (
+            <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+                <h1 className="text-3xl font-bold ui-text-primary">Admin Stats</h1>
+                <div className="ui-card p-4 text-sm text-red-700 dark:text-red-400">
+                    Database maintenance is in progress. Live admin stats are temporarily unavailable.
                 </div>
-            );
-        }
-
-        stats = {
-            ...snapshot.data,
-            bungieMaintenanceActive: maintenance.active,
-            bungieMaintenanceUntil: maintenance.until,
-            bungieMaintenanceRemainingMs: maintenance.remainingMs,
-            dbQuiesceActive: maintenance.dbQuiesceActive,
-            cleanupStatus: maintenance.cleanupStatus,
-            cleanupStartedAt: maintenance.cleanupStartedAt,
-            cleanupFinishedAt: maintenance.cleanupFinishedAt,
-            snapshotGeneratedAt: snapshot.snapshotGeneratedAt ?? maintenance.snapshotGeneratedAt,
-            lastVacuumCompletedAt: maintenance.lastVacuumCompletedAt,
-        };
-        showingSnapshot = true;
-        snapshotGeneratedAt = snapshot.snapshotGeneratedAt;
+                <MaintenanceCard maintenance={maintenance} />
+            </div>
+        );
     }
 
     // The same number and rule the crawler switches on, so the lag and the mode beside it always
     // agree: counted from the end of a Maintenance Pause when that is later, unlike the raw age.
-    // The age is absent from snapshots saved before the field existed, hence the ?? null.
-    const scannerLag = getScannerLag({ ...stats, secondsSinceScannerRaid: stats.secondsSinceScannerRaid ?? null });
+    const scannerLag = getScannerLag(stats);
 
     return (
         <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
             <h1 className="text-3xl font-bold ui-text-primary">Admin Stats</h1>
 
-            {showingSnapshot && (
+            {snapshotGeneratedAt !== null && (
                 <div className="ui-card px-4 py-3 text-sm text-red-700 dark:text-red-400">
                     Database maintenance is in progress. Showing the last known admin stats snapshot
-                    {snapshotGeneratedAt ? ` from ${new Date(snapshotGeneratedAt).toLocaleString()}` : ''}.
+                    from {formatUtc(snapshotGeneratedAt, 'an unknown time')}.
                 </div>
             )}
 
@@ -84,7 +65,7 @@ export default async function AdminStatsPage() {
                     <div className="flex items-center gap-2">
                         <span>Scanner</span>
                         <div
-                            className={`w-2 h-2 rounded-full ${stats.scanner?.isRunning ? 'bg-blue-500 animate-pulse' : 'bg-red-500'
+                            className={`w-2 h-2 shrink-0 rounded-full ${stats.scanner?.isRunning ? 'bg-blue-500 animate-pulse' : 'bg-red-500'
                                 }`}
                         />
                         <span>{stats.scanner?.isRunning ? 'Running' : 'Stopped'}</span>
@@ -93,7 +74,7 @@ export default async function AdminStatsPage() {
                     <div className="flex items-center gap-2">
                         <span>Crawler</span>
                         <div
-                            className={`w-2 h-2 rounded-full ${stats.crawlerRunning ? 'bg-green-500 animate-pulse' : 'bg-red-500'
+                            className={`w-2 h-2 shrink-0 rounded-full ${stats.crawlerRunning ? 'bg-green-500 animate-pulse' : 'bg-red-500'
                                 }`}
                         />
                         <span>
@@ -103,15 +84,15 @@ export default async function AdminStatsPage() {
                                     ? 'Never Started'
                                     : 'Stopped'}
                         </span>
-                        <span className="ui-text-muted">({formatSecondsAgo(stats.secondsSinceHeartbeat)})</span>
+                        <span className="ui-text-muted">({formatHeartbeat(stats.secondsSinceHeartbeat, stats.lastHeartbeat)})</span>
                     </div>
                     <span className="ui-text-subtle">|</span>
                     <div className="flex items-center gap-2">
                         <span>Sessions</span>
                         <div
-                            className={`w-2 h-2 rounded-full ${stats.secondsSinceSessionHeartbeat !== null && stats.secondsSinceSessionHeartbeat <= 900
-                                ? 'bg-green-500 animate-pulse'
-                                : 'bg-red-500'
+                            className={`w-2 h-2 shrink-0 rounded-full ${isSessionHeartbeatStale(stats)
+                                ? 'bg-red-500'
+                                : 'bg-green-500 animate-pulse'
                                 }`}
                         />
                         <span className="ui-text-muted">({formatSecondsAgo(stats.secondsSinceSessionHeartbeat)})</span>
@@ -124,6 +105,8 @@ export default async function AdminStatsPage() {
                 </div>
             </div>
 
+            <MaintenanceCard maintenance={maintenance} />
+
             <section className="ui-card p-4">
                 <h2 className="text-lg font-semibold ui-text-primary mb-3">Database</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
@@ -131,8 +114,8 @@ export default async function AdminStatsPage() {
                     <div className="ui-text-secondary">PGCRs: <span className="ui-text-primary">{stats.database.totalPGCRs.toLocaleString()}</span></div>
                     <div className="ui-text-secondary">PGCR Entries: <span className="ui-text-primary">{stats.database.totalPGCRPlayers.toLocaleString()}</span></div>
                     <div className="ui-text-secondary">Active Sessions: <span className="ui-text-primary">{stats.database.activeSessions.toLocaleString()}</span></div>
-                    <div className="ui-text-secondary">Oldest PGCR: <span className="ui-text-primary">{stats.database.oldestPGCR ? new Date(stats.database.oldestPGCR).toLocaleString() : 'N/A'}</span></div>
-                    <div className="ui-text-secondary">Newest PGCR: <span className="ui-text-primary">{stats.database.newestPGCR ? new Date(stats.database.newestPGCR).toLocaleString() : 'N/A'}</span></div>
+                    <div className="ui-text-secondary">Oldest PGCR: <span className="ui-text-primary">{formatUtc(stats.database.oldestPGCR, 'N/A')}</span></div>
+                    <div className="ui-text-secondary">Newest PGCR: <span className="ui-text-primary">{formatUtc(stats.database.newestPGCR, 'N/A')}</span></div>
                 </div>
             </section>
 

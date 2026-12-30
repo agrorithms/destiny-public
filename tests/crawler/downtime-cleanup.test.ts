@@ -11,7 +11,7 @@ import {
     waitForBungieMaintenancePause,
 } from '@/lib/bungie/maintenance';
 import { getDb } from '@/lib/db';
-import { resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { maintenanceSnapshotDir, removeMaintenanceSnapshots, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { resetTestDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
 import { stubBungieProfiles } from './bungie-stub';
@@ -33,13 +33,12 @@ const GRACE_SECONDS = 120;
 
 const dataDir = path.dirname(process.env.RAID_TRACKER_DB_PATH!);
 const leaseFile = path.join(dataDir, 'maintenance-cleanup.lease');
-const snapshotDir = path.join(dataDir, 'maintenance-snapshots');
 
 beforeEach(() => {
     // Each test starts as a Tracker that has never seen maintenance.
     resetMaintenanceState();
     fs.rmSync(leaseFile, { force: true });
-    fs.rmSync(snapshotDir, { recursive: true, force: true });
+    removeMaintenanceSnapshots();
     resetTestDb();
     // Whatever the shell running the suite has set, each test states its own knobs.
     vi.stubEnv('BUNGIE_MAINTENANCE_CLEANUP_ENABLED', undefined);
@@ -97,7 +96,7 @@ describe('a Maintenance Pause with the cleanup switch unset', () => {
         await vi.advanceTimersByTimeAsync(SECOND);
         expect(wait.returned()).toBe(true);
         expect(cleanupStatus()).toBe('idle');
-        expect(fs.existsSync(snapshotDir)).toBe(false);
+        expect(fs.existsSync(maintenanceSnapshotDir())).toBe(false);
     });
 });
 

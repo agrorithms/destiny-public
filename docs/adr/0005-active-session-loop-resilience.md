@@ -26,7 +26,8 @@ Four guards close this off (`src/lib/crawler/index.ts` `activeSessionLoop`,
   *completes* within budget (separate from the crawl-loop `heartbeat`, which stays fresh even when
   the session loop is dead). Surfaced on the admin stats page and factored into the `/api/status`
   health verdict — `SESSION_HEARTBEAT_STALE_SEC` (default 900 = 15 min) is when `/api/status`
-  reports `degraded`.
+  reports `degraded`. Since 2026-12-30 the admin page's Sessions dot goes by the same rule
+  (`src/lib/session-heartbeat.ts`), so the two can't disagree (#296).
 - **Timeout ≠ offline.** `checkPlayerActivityDetailed` returns a distinct `error` status for a
   timeout/5xx (vs a *clean* `inactive`). During a Bungie storm this stops the re-verify from
   **deleting live fireteams** (no positive "raid ended" confirmation → keep the row; the

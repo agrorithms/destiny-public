@@ -51,6 +51,7 @@ Playwright flows:
 - The profile page's poll request — a raiding player's id and type posted to `profile-viewed` with no other field than the `poll`/`history` flags, the viewed player's history crawl queued in the same single request (and `poll:false` alone for a player with no raid and no session, `history:false` for an account-wide-private player, nothing at all for one with nothing stored), a private player found through a teammate also naming that teammate (polled, never crawled), a stored session with no live activity still asking, a 429 or a lost request leaving the card as it was, and a viewed raiding player with no row listed on `/active-sessions` after one poll cycle (run in the test process against the fixture Tracker)
 - The homepage's Just Finished panel — a row's raid, Difficulty (left out on Normal), Checkpoint badge, duration, kills and deaths with a member who left counted but not named, the age worked out on the browser's clock with an end time still to come reading "just now", names linking to profiles and the icon to raid.report with the row itself not clickable, five rows at phone width with 26-character names whole, the unavailable message with no rows and the rest of the homepage working when the list answers an error, the request is lost or the Tracker's database is closed, a refresh every 30 seconds bringing a new row in mid-list with the rows around it left alone, that row fading except under reduced motion and nothing fading on first load, the rows held while hovered (by a mouse already there while the panel loaded too) or focused from the keyboard and catching up after, a tap or a clicked link not holding them, ages moving on between refreshes and while held, no requests while the tab is hidden and one at once on return, the rows kept under the unavailable message when a refresh fails or the database closes, the quiet message (from a stubbed answer) and the maintenance message above the rows, one at a time and gone once they no longer apply, the maintenance one below the site-wide banner at phone width, a message waiting with the rows while the panel is held, and the count of new finishes waiting at the end of the heading line while hovered or focused, moving nothing and counting only the five visible rows at phone width
 - The `/admin/stats` login — a visit without it refused, the page opening with it, and, over HTTP with no page, ten wrong logins from one address closing the page to that address
+- The `/admin/stats` Maintenance card at phone width — a Maintenance Pause with its end time, a failed Downtime Cleanup with its error whole, the card kept while the database is closed with and without a snapshot, the Heartbeat's exact time beside its age, the PGCR and snapshot times in UTC, and the Sessions dot green for an old session Heartbeat during a pause and red without one
 
 Caveats:
 
@@ -2455,7 +2456,7 @@ six projects (`visual-360-light` … `visual-1280-dark`) that `playwright.config
 when `scripts/visual-check.ts` sets `VISUAL_CHECK`; the `chromium` project ignores the file. It
 uses the same fixture databases and canary as the suite.
 
-For every page (`/admin/stats` aside, behind basic auth), at each width and theme:
+For every page (`/admin/stats` included since #9053), at each width and theme:
 
 - a full-page screenshot to `visual-check/<route>/<route>--<width>--<theme>.png` — for review,
   asserts nothing;
@@ -2468,8 +2469,7 @@ For every page (`/admin/stats` aside, behind basic auth), at each width and them
 What it does **not** cover: anything after an interaction. It measures pages as they load
 against the seed world, so #160's copy bubble — clipped only after a click, only with a
 26-wide-glyph name on an end row — would not have been caught here. A spec that creates a state
-calls `expectNoOverflow(page)` itself. `/admin/stats` (basic auth) is skipped; the player page
-is FixtureAlpha#4242's.
+calls `expectNoOverflow(page)` itself. The player page is FixtureAlpha#4242's.
 
 Known gap, kept by the user's ruling (2026-10-22): an absolutely positioned element is checked
 only against ancestors from its `offsetParent` up, and a fixed one against none. A `transform`ed
@@ -3582,3 +3582,27 @@ deliberate break, since reverted: with `/admin/stats` out of the middleware's ma
 ### What is still NOT covered
 
 - What the admin page shows below its heading, and the page in `visual:check`.
+
+## 2026-12-30 — #9053 maintenance details on the admin page
+
+`e2e/admin-maintenance.spec.ts` — four specs at 360px, with #9052's login. Nothing is stubbed: the specs write the
+maintenance state file, the crawler's Heartbeats and the snapshots, and remove them all afterwards. They look at:
+
+- the card during a Maintenance Pause, the Heartbeat's age and exact time, the oldest and newest PGCR in UTC, and
+  the Sessions dot: green for an old session Heartbeat during the pause, red once no pause is recorded (#296);
+- a failed cleanup's error, a path with nowhere to break, inside the page;
+- the card with the database closed, both with a snapshot (whose time is in UTC) and without one.
+
+What the card says in each state is `src/app/admin/stats/maintenance-card.test.ts`'s, the dot's rule
+`src/lib/session-heartbeat.test.ts`'s, and which maintenance state is shown over a snapshot `tests/db/admin-stats.test.ts`'s.
+
+`/admin/stats` is now in `visual:check`, twice: as seeded, and as `admin-stats-failed-cleanup` with a Heartbeat and
+every line of the card.
+
+**Red run.** On a build without the card, the first three failed for want of it. Deliberate breaks, since reverted,
+for what that run never reached: the dot on its old rule of 900 seconds since the last poll, the snapshot's time in
+the server's timezone, and the error without `wrap-anywhere`, which ran 482px past the edge. Each failed its spec.
+
+### What is still NOT covered
+
+- The Crawler and Scanner dots, which have rules of their own and can still be red during a pause.

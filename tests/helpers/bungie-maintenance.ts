@@ -27,6 +27,15 @@ export function maintenanceStateFile(): string {
     return path.join(path.dirname(process.env.RAID_TRACKER_DB_PATH!), 'maintenance-state.json');
 }
 
+/** Where the snapshots shown while the database is closed live, beside the same file. */
+export function maintenanceSnapshotDir(): string {
+    return path.join(path.dirname(maintenanceStateFile()), 'maintenance-snapshots');
+}
+
+export function removeMaintenanceSnapshots(): void {
+    fs.rmSync(maintenanceSnapshotDir(), { recursive: true, force: true });
+}
+
 /** Forgets any Maintenance Pause. */
 export function resetMaintenanceState(): void {
     fs.rmSync(maintenanceStateFile(), { force: true });

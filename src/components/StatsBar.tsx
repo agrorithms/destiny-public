@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { usePageLiveStatus } from '@/hooks/usePageLiveStatus';
 import { useLiveStats, LIVE_STATS_POLL_INTERVAL_MS } from '@/hooks/useLiveStats';
+import { formatSecondsAgo } from '@/lib/utils/helpers';
 import { selectFreshness } from './freshness';
 
 // The counts link to the pages they summarise, but deliberately carry no styling
@@ -13,13 +14,6 @@ import { selectFreshness } from './freshness';
 // only, which mouse and touch users never see.
 const STAT_LINK_CLASS =
     'flex items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-accent)]';
-
-function formatSecondsAgo(seconds: number | null): string {
-    if (seconds === null) return 'never';
-    if (seconds < 60) return `${seconds}s ago`;
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-    return `${Math.floor(seconds / 3600)}h ago`;
-}
 
 function formatSecondsShort(seconds: number): string {
     if (seconds < 60) return `${seconds}s`;

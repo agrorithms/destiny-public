@@ -50,9 +50,43 @@ export interface SystemStats {
  */
 export type StatusStats = Omit<SystemStats, 'database'>;
 
+type MaintenanceFields = Pick<
+    SystemStats,
+    | 'bungieMaintenanceActive'
+    | 'bungieMaintenanceUntil'
+    | 'bungieMaintenanceRemainingMs'
+    | 'isVacuuming'
+    | 'dbQuiesceActive'
+    | 'cleanupStatus'
+    | 'cleanupStartedAt'
+    | 'cleanupFinishedAt'
+    | 'snapshotGeneratedAt'
+    | 'lastVacuumCompletedAt'
+>;
+
+/**
+ * The maintenance half of the stats, as it is now. It needs no database, so it can also bring a snapshot up to date.
+ * `cleanupError` is left out on purpose: these fields feed public answers. The admin page reads it from the state file.
+ */
+export function getMaintenanceFields(): MaintenanceFields {
+    const status = getBungieMaintenanceStatus();
+    return {
+        bungieMaintenanceActive: status.active,
+        bungieMaintenanceUntil: status.until,
+        bungieMaintenanceRemainingMs: status.remainingMs,
+        isVacuuming: status.isVacuuming,
+        dbQuiesceActive: status.dbQuiesceActive,
+        cleanupStatus: status.cleanupStatus,
+        cleanupStartedAt: status.cleanupStartedAt,
+        cleanupFinishedAt: status.cleanupFinishedAt,
+        snapshotGeneratedAt: status.snapshotGeneratedAt,
+        lastVacuumCompletedAt: status.lastVacuumCompletedAt,
+    };
+}
+
 export function getStatusStats(): StatusStats {
     const crawlerStatus = getCrawlerStatus();
-    const bungieMaintenance = getBungieMaintenanceStatus();
+    const maintenanceFields = getMaintenanceFields();
 
     const newestScannerRaid = getNewestScannerRaidEndedAt();
     const db = getDb();
@@ -84,16 +118,7 @@ export function getStatusStats(): StatusStats {
         sessionWatchdogTrips: crawlerStatus.sessionWatchdogTrips,
         secondsSinceScannerRaid:
             newestScannerRaid === null ? null : Math.floor(Date.now() / 1000) - newestScannerRaid,
-        bungieMaintenanceActive: bungieMaintenance.active,
-        bungieMaintenanceUntil: bungieMaintenance.until,
-        bungieMaintenanceRemainingMs: bungieMaintenance.remainingMs,
-        isVacuuming: bungieMaintenance.isVacuuming,
-        dbQuiesceActive: bungieMaintenance.dbQuiesceActive,
-        cleanupStatus: bungieMaintenance.cleanupStatus,
-        cleanupStartedAt: bungieMaintenance.cleanupStartedAt,
-        cleanupFinishedAt: bungieMaintenance.cleanupFinishedAt,
-        snapshotGeneratedAt: bungieMaintenance.snapshotGeneratedAt,
-        lastVacuumCompletedAt: bungieMaintenance.lastVacuumCompletedAt,
+        ...maintenanceFields,
         scanner: scannerStats,
     };
 }

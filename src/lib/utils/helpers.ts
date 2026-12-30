@@ -99,6 +99,14 @@ export function formatRelativeTime(unixSeconds: number, nowMs: number = Date.now
     return 'just now';
 }
 
+/** An age in its largest whole unit, for a signal that may never have come: `never`, `12s ago`, `4m ago`, `25h ago`. */
+export function formatSecondsAgo(seconds: number | null): string {
+    if (seconds === null) return 'never';
+    if (seconds < 60) return `${seconds}s ago`;
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+    return `${Math.floor(seconds / 3600)}h ago`;
+}
+
 /** One run's page on raid.report. */
 export function raidReportRunUrl(instanceId: string): string {
     return `https://raid.report/pgcr/${instanceId}`;

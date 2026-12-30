@@ -6,27 +6,16 @@ import { readStatusSnapshot } from '@/lib/maintenance/snapshots';
 import { withCache, withNoStore } from '@/lib/http/cache';
 import { getSecondsSinceOrPauseEnd } from '@/lib/maintenance/pause';
 import { getScannerLag } from '@/lib/scanner-lag';
+import { isSessionHeartbeatStale } from '@/lib/session-heartbeat';
 
 export async function GET() {
     try {
         const stats = getStatusStats();
         // A Maintenance Pause stops all three signals without anything being wrong, so none is
         // judged by its plain age. The seconds in the body stay the real ages.
-        const sinceSeen = (ageSeconds: number | null) =>
-            getSecondsSinceOrPauseEnd(ageSeconds, stats.bungieMaintenanceUntil);
-
-        const crawlHeartbeatStale = (sinceSeen(stats.secondsSinceHeartbeat) ?? 301) > 300; // 5 minutes
-
-        // Session loop is degraded when no poll has *completed* within the configured window.
-        // Default 15 min sits above one 10-min watchdog cycle, so a single trip doesn't flip
-        // the verdict but a persistent hang does. null (no poll has ever completed yet, e.g.
-        // fresh start) is treated as not-degraded to avoid false alarms during warm-up.
-        const sessionStaleSec = Math.max(
-            60,
-            parseInt(process.env.SESSION_HEARTBEAT_STALE_SEC || '900', 10)
-        );
-        const sessionHeartbeatStale =
-            (sinceSeen(stats.secondsSinceSessionHeartbeat) ?? 0) > sessionStaleSec;
+        const crawlHeartbeatStale =
+            (getSecondsSinceOrPauseEnd(stats.secondsSinceHeartbeat, stats.bungieMaintenanceUntil) ?? 301) > 300; // 5 minutes
+        const sessionHeartbeatStale = isSessionHeartbeatStale(stats);
 
         // Scanner Lag (ADR 0011): degraded when the newest scanner-stored raid ended longer ago
         // than the threshold. The scanner having stored nothing is not degraded, like a fresh

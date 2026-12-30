@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatHeartbeat, formatSecondsAgo, formatUtc } from './format';
+import { formatHeartbeat, formatUtc } from './format';
 
 describe('formatUtc', () => {
     // A server that isn't on UTC, five hours behind it in December.
@@ -22,20 +22,6 @@ describe('formatUtc', () => {
 
     it('treats a time it cannot read as missing', () => {
         expect(formatUtc('x', 'N/A')).toBe('N/A');
-    });
-});
-
-describe('formatSecondsAgo', () => {
-    it.each([
-        [null, 'never'],
-        [0, '0s ago'],
-        [59, '59s ago'],
-        [60, '1m ago'],
-        [3599, '59m ago'],
-        [3600, '1h ago'],
-        [90000, '25h ago'],
-    ])('%s seconds reads %s', (seconds, text) => {
-        expect(formatSecondsAgo(seconds)).toBe(text);
     });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRelativeTime, formatRunDuration, raidReportRunUrl } from './helpers';
+import { formatRelativeTime, formatRunDuration, formatSecondsAgo, raidReportRunUrl } from './helpers';
 
 /**
  * The one run-duration formatter (#109).
@@ -79,6 +79,20 @@ describe('formatting how long ago something was', () => {
         expect(secondsAgo(86_399)).toBe('23h 59m ago');
         expect(secondsAgo(86_400)).toBe('1d 0h ago');
         expect(secondsAgo(3 * 86_400 + 4 * 3600)).toBe('3d 4h ago');
+    });
+});
+
+describe('formatSecondsAgo', () => {
+    it.each([
+        [null, 'never'],
+        [0, '0s ago'],
+        [59, '59s ago'],
+        [60, '1m ago'],
+        [3599, '59m ago'],
+        [3600, '1h ago'],
+        [90000, '25h ago'],
+    ])('%s seconds reads %s', (seconds, text) => {
+        expect(formatSecondsAgo(seconds)).toBe(text);
     });
 });
 

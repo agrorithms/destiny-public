@@ -1,7 +1,8 @@
 import { getScannerLag, isScannerBehind } from '@/lib/scanner-lag';
 import { isSessionHeartbeatStale } from '@/lib/session-heartbeat';
 import type { MaintenanceState } from '@/lib/maintenance/state';
-import { formatHeartbeat, formatSecondsAgo, formatUtc } from './format';
+import { formatSecondsAgo } from '@/lib/utils/helpers';
+import { formatHeartbeat, formatUtc } from './format';
 import { describeMaintenance } from './maintenance-card';
 import { readAdminStats } from './read-stats';
 

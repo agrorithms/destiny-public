@@ -23,6 +23,9 @@ const UNLIMITED_API_PATHS: ReadonlySet<string> = new Set([
     '/api/raids',
 ]);
 
+/** Failed logins to the admin page. Once an address is over the limit, the page refuses it whatever it sends. */
+const ADMIN_LOGIN_FAILURES: RateLimitRule = { bucket: 'admin-login-failures', limit: 10, windowMs: 15 * 60_000 };
+
 const rateLimitStore = new Map<string, RateLimitEntry>();
 let lastPruneAt = 0;
 
@@ -40,10 +43,9 @@ function unauthorizedResponse() {
     });
 }
 
-function adminStatsAuthorized(request: NextRequest): NextResponse | null {
+/** The answer to a request for the admin page that may not see it, or null for one that may. */
+function refuseAdminStats(request: NextRequest): NextResponse | null {
     const expectedPassword = process.env.ADMIN_STATS_PASSWORD;
-    const expectedUsername = process.env.ADMIN_STATS_USERNAME || 'admin';
-
     if (!expectedPassword) {
         return new NextResponse('Admin password is not configured.', {
             status: 503,
@@ -51,7 +53,22 @@ function adminStatsAuthorized(request: NextRequest): NextResponse | null {
         });
     }
 
+    const now = Date.now();
+    pruneExpiredBuckets(now);
+
+    const failures = getBucket(ADMIN_LOGIN_FAILURES, getClientIp(request), now);
+    if (isOverLimit(failures)) return rateLimitResponse(failures, now);
+
     const auth = request.headers.get('authorization');
+    const refusal = refuseLogin(auth, expectedPassword);
+    // A request that sent no login isn't a failure: every browser's first visit is like that.
+    if (refusal && auth !== null) countRequest(failures);
+    return refusal;
+}
+
+function refuseLogin(auth: string | null, expectedPassword: string): NextResponse | null {
+    const expectedUsername = process.env.ADMIN_STATS_USERNAME || 'admin';
+
     if (!auth || !auth.startsWith('Basic ')) {
         return unauthorizedResponse();
     }
@@ -103,7 +120,32 @@ function pruneExpiredBuckets(now: number) {
     lastPruneAt = now;
 }
 
-function rateLimitResponse(rule: RateLimitRule, entry: RateLimitEntry, now: number) {
+/** One address's count under one rule. A new one is stored only once something is counted. */
+interface Bucket {
+    key: string;
+    rule: RateLimitRule;
+    entry: RateLimitEntry;
+}
+
+function getBucket(rule: RateLimitRule, ip: string, now: number): Bucket {
+    const key = `${rule.bucket}:${ip}`;
+    const existing = rateLimitStore.get(key);
+    const entry = existing && existing.resetAt > now
+        ? existing
+        : { count: 0, resetAt: now + rule.windowMs };
+    return { key, rule, entry };
+}
+
+function isOverLimit({ rule, entry }: Bucket): boolean {
+    return entry.count >= rule.limit;
+}
+
+function countRequest({ key, entry }: Bucket) {
+    entry.count += 1;
+    rateLimitStore.set(key, entry);
+}
+
+function rateLimitResponse({ rule, entry }: Bucket, now: number) {
     const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
     return NextResponse.json(
         { error: 'Too many requests. Please try again shortly.' },
@@ -127,25 +169,12 @@ function applyRateLimit(request: NextRequest, rules: RateLimitRule[]): NextRespo
     pruneExpiredBuckets(now);
 
     const ip = getClientIp(request);
-    const entries = rules.map((rule) => {
-        const key = `${rule.bucket}:${ip}`;
-        const existing = rateLimitStore.get(key);
-        const entry = existing && existing.resetAt > now
-            ? existing
-            : { count: 0, resetAt: now + rule.windowMs };
-        return { key, rule, entry };
-    });
+    const buckets = rules.map((rule) => getBucket(rule, ip, now));
 
-    for (const { rule, entry } of entries) {
-        if (entry.count >= rule.limit) {
-            return rateLimitResponse(rule, entry, now);
-        }
-    }
+    const spent = buckets.find(isOverLimit);
+    if (spent) return rateLimitResponse(spent, now);
 
-    for (const { key, entry } of entries) {
-        entry.count += 1;
-        rateLimitStore.set(key, entry);
-    }
+    buckets.forEach(countRequest);
 
     return null;
 }
@@ -197,7 +226,8 @@ function getRateLimitRules(request: NextRequest): RateLimitRule[] {
     }
 
     // Every other API route shares one allowance, so a new route is limited without being
-    // listed here. The pages in the matcher have no limit.
+    // listed here. The pages in the matcher have no rule: only the admin page limits anything,
+    // its failed logins, before this runs.
     if (pathname.startsWith('/api/') && !UNLIMITED_API_PATHS.has(pathname)) {
         return [{ bucket: 'api-default', limit: 60, windowMs: 60_000 }];
     }
@@ -209,8 +239,8 @@ export function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
 
     if (isAdminStatsPath(pathname)) {
-        const authResponse = adminStatsAuthorized(request);
-        if (authResponse) return authResponse;
+        const refusal = refuseAdminStats(request);
+        if (refusal) return refusal;
     }
 
     const rateLimit = applyRateLimit(request, getRateLimitRules(request));

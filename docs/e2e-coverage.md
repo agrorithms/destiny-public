@@ -285,8 +285,8 @@ Nothing here was attempted. It was scoped out, not found to be hard.
 8. **Everything else from the session's shortlist**: API error and empty states,
    ~~`BungieMaintenanceAlert`~~ (done, #9043: now `MaintenanceBanner`), freshness
    timestamps re-rendering (via Playwright's clock API), calm updates on `/active-sessions`, ~~`PlayerSearch`
-   debounce~~ (done, #308 and #309: `player-search.spec.ts`), admin
-   auth, a mobile-viewport pass, the OG image route, an accessibility smoke pass
+   debounce~~ (done, #308 and #309: `player-search.spec.ts`), ~~admin
+   auth~~ (done, #9052: `admin-login.spec.ts`), a mobile-viewport pass, the OG image route, an accessibility smoke pass
    (`RaidMultiSelect` is a known first finding — see §4).
 
    Two notes so these are not misread:

@@ -26,7 +26,7 @@ const UNLIMITED_API_PATHS: ReadonlySet<string> = new Set([
 /** Failed logins to the admin page. Once an address is over the limit, the page refuses it whatever it sends. */
 const ADMIN_LOGIN_FAILURES: RateLimitRule = { bucket: 'admin-login-failures', limit: 10, windowMs: 15 * 60_000 };
 
-/** Kept per web worker: with two of them, an address can get up to twice each limit. */
+/** Counts are kept per web worker. */
 const rateLimitStore = new Map<string, RateLimitEntry>();
 let lastPruneAt = 0;
 
@@ -222,8 +222,8 @@ function getRateLimitRules(request: NextRequest): RateLimitRule[] {
     }
 
     // Every other API route shares one allowance, so a new route is limited without being
-    // listed here. The pages in the matcher have no rule: only the admin page limits anything,
-    // its failed logins, before this runs.
+    // listed here. The pages in the matcher have no rule here. The admin page's limit on failed
+    // logins is applied earlier, in refuseAdminStats.
     if (pathname.startsWith('/api/') && !UNLIMITED_API_PATHS.has(pathname)) {
         return [{ bucket: 'api-default', limit: 60, windowMs: 60_000 }];
     }

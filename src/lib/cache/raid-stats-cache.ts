@@ -31,7 +31,7 @@ import {
     type RaidScopeStats,
     type RaidStatsFrameRow,
 } from '../db/queries';
-import { filterKeySuffix } from './leaderboard-cache';
+import { failedComputeWaitMs, filterKeySuffix } from './leaderboard-cache';
 import { getOrCompute, type CacheState, type SwrOptions } from './swr-cache';
 
 /** How long a raid-stats read waits before its query on a cache miss. See the module comment. */
@@ -43,11 +43,15 @@ export interface RaidStatsRead<T> {
     state: CacheState | null;
 }
 
-/** The analytics cache lifetime, shared by both `/activity` tabs: these entries and the chart's series. */
+/**
+ * The analytics cache lifetime, and the wait after a failed query, shared by both `/activity` tabs:
+ * these entries and the chart's series.
+ */
 export function analyticsCacheOptions(): SwrOptions {
     return {
         freshMs: envSeconds('ANALYTICS_CACHE_FRESH_SEC', 300) * 1000,
         staleMs: envSeconds('ANALYTICS_CACHE_SWR_SEC', 1800) * 1000,
+        negativeMs: failedComputeWaitMs(),
     };
 }
 

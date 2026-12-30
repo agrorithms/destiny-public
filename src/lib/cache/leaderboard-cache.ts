@@ -87,6 +87,14 @@ export const MAX_LEADERBOARD_ROWS = 100;
 /** Windows the warmer keeps hot (band 4: > 48h). */
 export const WARM_WINDOWS = [168, 720];
 
+/**
+ * How long an entry waits after a failed query before it is tried again (`SwrOptions.negativeMs`).
+ * One setting for every leaderboard and `/activity` entry.
+ */
+export function failedComputeWaitMs(): number {
+    return envMs('CACHE_NEGATIVE_MS', 20_000);
+}
+
 // ── TTL bands ───────────────────────────────────────────────────────────────
 
 /**
@@ -118,7 +126,7 @@ export function leaderboardCacheBand(hours: number): CacheBand {
         staleWhileRevalidate: stale,
         freshMs: fresh * 1000,
         staleMs: stale * 1000,
-        negativeMs: envMs('CACHE_NEGATIVE_MS', 20_000),
+        negativeMs: failedComputeWaitMs(),
         warmed,
     };
 }

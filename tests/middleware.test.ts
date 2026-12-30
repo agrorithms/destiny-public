@@ -72,6 +72,106 @@ describe("the admin page's login", () => {
         vi.stubEnv('ADMIN_STATS_PASSWORD', '');
         expect(status(newAddress(), '/admin/stats', basic('keeper:'))).toBe(503);
     });
+
+    describe('after failed logins', () => {
+        const right = basic('keeper:a-test-password');
+        const wrong = basic('keeper:not-the-password');
+        const minutes = (count: number) => count * 60_000;
+
+        /** The statuses of `count` requests in a row for the page, each sent with `headers`. */
+        const visits = (count: number, address: string, headers: Record<string, string> = {}) =>
+            Array.from({ length: count }, () => status(address, '/admin/stats', headers));
+        const all = (count: number, code: number) => Array<number>(count).fill(code);
+
+        it('refuses everything from an address after 10 of them, the right login included', () => {
+            const address = newAddress();
+            expect(visits(10, address, wrong)).toEqual(all(10, 401));
+
+            for (const path of ['/admin/stats', '/admin/stats/below']) {
+                expect(status(address, path, wrong)).toBe(429);
+                expect(status(address, path, right)).toBe(429);
+                expect(status(address, path)).toBe(429);
+            }
+            expect(status(newAddress(), '/admin/stats', right)).toBe(200);
+        });
+
+        it('opens again 15 minutes after the first failure, however late the others came', () => {
+            const address = newAddress();
+            expect(visits(1, address, wrong)).toEqual([401]);
+            vi.advanceTimersByTime(minutes(14));
+            expect(visits(9, address, wrong)).toEqual(all(9, 401));
+
+            // Being refused doesn't make the wait any longer.
+            expect(visits(20, address, wrong)).toEqual(all(20, 429));
+            vi.advanceTimersByTime(minutes(1) - 1);
+            expect(status(address, '/admin/stats', right)).toBe(429);
+
+            vi.advanceTimersByTime(1);
+            expect(status(address, '/admin/stats', right)).toBe(200);
+        });
+
+        it('says how long to wait, and that the answer must not be stored', () => {
+            const address = newAddress();
+            visits(10, address, wrong);
+            vi.advanceTimersByTime(minutes(5));
+
+            const response = middleware(new NextRequest('http://localhost:3100/admin/stats', {
+                headers: { 'x-forwarded-for': address, ...right },
+            }));
+            expect(response.status).toBe(429);
+            expect(response.headers.get('retry-after')).toBe('600');
+            expect(response.headers.get('cache-control')).toBe('no-store');
+        });
+
+        // Every browser's first request for the page is like this.
+        it('does not count a request that sent no login', () => {
+            const address = newAddress();
+            expect(visits(30, address)).toEqual(all(30, 401));
+            expect(status(address, '/admin/stats', right)).toBe(200);
+        });
+
+        it.each([
+            ['of another scheme', 'Bearer not-a-login'],
+            ['with nothing after the scheme', 'Basic'],
+            ['that is not base64', 'Basic %%%'],
+            ['with no colon in it', `Basic ${btoa('keeper')}`],
+            ['that is empty', ''],
+        ])('counts a login %s', (_what, authorization) => {
+            const address = newAddress();
+            expect(visits(10, address, { authorization })).toEqual(all(10, 401));
+            expect(status(address, '/admin/stats', right)).toBe(429);
+        });
+
+        it('does not count a correct login', () => {
+            expect(visits(11, newAddress(), right)).toEqual(all(11, 200));
+        });
+
+        it('keeps counting from where it was after a correct login', () => {
+            const address = newAddress();
+            expect(visits(9, address, wrong)).toEqual(all(9, 401));
+            expect(status(address, '/admin/stats', right)).toBe(200);
+            expect(status(address, '/admin/stats', wrong)).toBe(401);
+            expect(status(address, '/admin/stats', right)).toBe(429);
+        });
+
+        it('counts nothing while no password is set', () => {
+            const address = newAddress();
+            vi.stubEnv('ADMIN_STATS_PASSWORD', '');
+            expect(visits(11, address, wrong)).toEqual(all(11, 503));
+
+            vi.stubEnv('ADMIN_STATS_PASSWORD', 'a-test-password');
+            expect(status(address, '/admin/stats', right)).toBe(200);
+        });
+
+        it('says that no password is set even to an address over the limit', () => {
+            const address = newAddress();
+            visits(10, address, wrong);
+            expect(status(address, '/admin/stats', wrong)).toBe(429);
+
+            vi.stubEnv('ADMIN_STATS_PASSWORD', '');
+            expect(status(address, '/admin/stats', wrong)).toBe(503);
+        });
+    });
 });
 
 // Calling middleware() skips the matcher, which decides whether Next calls it at all.

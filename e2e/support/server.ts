@@ -15,3 +15,10 @@
  */
 export const E2E_PORT = 3100;
 export const E2E_BASE_URL = `http://localhost:${E2E_PORT}`;
+
+/**
+ * The admin page's login on the e2e server. playwright.config.ts gives it to the server, because
+ * `next start` loads .env and a developer's own login would otherwise reach the test server.
+ */
+export const E2E_ADMIN_USERNAME = 'e2e-admin';
+export const E2E_ADMIN_PASSWORD = 'e2e-admin-password-not-a-real-credential';

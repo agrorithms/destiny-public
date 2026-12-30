@@ -49,7 +49,7 @@ Every `git commit` you make passes a gate (`.claude/hooks/guard-commit.sh`, abou
 
 `package.json` has the full list. The non-obvious ones:
 
-- `npm run start` — **web app only.** The crawler/scanner/discovery are separate PM2 processes (`ecosystem.config.js`) and must be started independently.
+- `npm run start` — **web app only.** The crawler and scanner are separate PM2 processes (`ecosystem.config.js`) and must be started independently; `npm run discover` is run by hand.
 - `npm run build-gos10k` — rebuilds `data/gos-10k.db` (the Archive serving copy) from the master under `gos10k/`, **including the derived `clear_number`** and the committed manifest `getArchiveDb()` checks at open. Skipping it after a master change gives wrong *analytics*, not just stale counts (ADR 0008), and `getArchiveDb()` will refuse the file. Re-run and re-`scp` after any master change.
 - `npm run extract-archive-fixture` — regenerates the committed `tests/fixtures/archive-seed.json` from the master, through the same derivation as `build-gos10k`. Needs the master present.
 - `npm run setup-manifest` — writes `data/manifest-cache.json` for a human to read. Changes nothing about runtime behaviour; see the raid-detection convention below.

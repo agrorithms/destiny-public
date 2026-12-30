@@ -13,6 +13,7 @@ import { expect, test } from './support/test-fixtures';
 const PAGE = '/admin/stats';
 
 test.describe('in a browser', () => {
+    // Not the default address: if the login below ever stopped matching the server's, it would count as wrong.
     test.use({ extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.40' } });
 
     test('the admin page refuses a visit without the login', async ({ page }) => {

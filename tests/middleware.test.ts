@@ -15,10 +15,14 @@ function newAddress(): string {
     return `198.51.100.${lastAddress}`;
 }
 
-function status(address: string, path: string, headers: Record<string, string> = {}): number {
+function send(address: string, path: string, headers: Record<string, string> = {}) {
     return middleware(new NextRequest(`http://localhost:3100${path}`, {
         headers: { 'x-forwarded-for': address, ...headers },
-    })).status;
+    }));
+}
+
+function status(address: string, path: string, headers: Record<string, string> = {}): number {
+    return send(address, path, headers).status;
 }
 
 /** How many of `count` requests in a row were refused for being over a limit. */
@@ -115,9 +119,7 @@ describe("the admin page's login", () => {
             visits(10, address, wrong);
             vi.advanceTimersByTime(minutes(5));
 
-            const response = middleware(new NextRequest('http://localhost:3100/admin/stats', {
-                headers: { 'x-forwarded-for': address, ...right },
-            }));
+            const response = send(address, '/admin/stats', right);
             expect(response.status).toBe(429);
             expect(response.headers.get('retry-after')).toBe('600');
             expect(response.headers.get('cache-control')).toBe('no-store');

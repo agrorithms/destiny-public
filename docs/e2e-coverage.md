@@ -3572,9 +3572,8 @@ the right one. Over HTTP, ten wrong logins from one address get 401, then the ri
 rules (what counts as a failure, when the page opens again, other addresses) are `tests/middleware.test.ts`'s.
 The e2e server now has an admin login of its own, set in `playwright.config.ts`.
 
-The server keeps the count for the whole run, so a wrong login to this page must come from an address no
-other test uses: here `203.0.113.30` plus the retry number. Never send one from the default address, which
-most specs and `visual:check` share.
+The wrong logins come from `203.0.113.30` plus the retry number, an address no other test uses. The rule for
+new specs is beside the login in `e2e/support/server.ts`.
 
 **Red run.** On a build without the change, the right login got 401, because the server didn't know it, and so
 did the request after ten wrong ones. The spec with no login already passed there. Its bite proof is a

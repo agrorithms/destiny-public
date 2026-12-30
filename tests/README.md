@@ -155,7 +155,8 @@ tests/
 ├── scripts/             pure logic from scripts/ (Vitest's include has no scripts/), and whole scripts,
 │                        run by importing them (run-script.ts)
 ├── setup/               global setup: db path, network guard
-└── middleware.test.ts   the API's rate limits, through the real middleware, and the paths it runs on
+└── middleware.test.ts   the API's rate limits and the admin page's login, through the real middleware, and the
+                         paths it runs on
 src/**/*.test.ts         pure-logic tests, next to what they cover
 e2e/**/*.spec.ts         Playwright browser tests (different runner)
 ```

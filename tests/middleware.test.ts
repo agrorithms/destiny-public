@@ -4,8 +4,9 @@ import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { config, middleware } from '../middleware';
 
 /**
- * The middleware's rate limits and the admin page's login, through the middleware itself. Its counts last as long as the
- * module and are kept per address, so every test sends from an address of its own.
+ * The middleware's rate limits and the admin page's login, through the middleware itself. Its
+ * counts last as long as the module and are kept per address, so every test sends from an address
+ * of its own.
  */
 
 let lastAddress = 0;
@@ -21,8 +22,8 @@ function status(address: string, path: string, headers: Record<string, string> =
 }
 
 /** How many of `count` requests in a row were refused for being over a limit. */
-function refused(count: number, address: string, path: string, headers?: Record<string, string>): number {
-    return Array.from({ length: count }, () => status(address, path, headers)).filter((code) => code === 429).length;
+function refused(count: number, address: string, path: string): number {
+    return Array.from({ length: count }, () => status(address, path)).filter((code) => code === 429).length;
 }
 
 beforeEach(() => { vi.useFakeTimers(); });

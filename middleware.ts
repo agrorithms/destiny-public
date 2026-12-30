@@ -40,16 +40,6 @@ function unauthorizedResponse() {
     });
 }
 
-function jsonNoStore(body: Record<string, unknown>, status: number, headers?: Record<string, string>) {
-    return NextResponse.json(body, {
-        status,
-        headers: {
-            ...noStoreHeaders,
-            ...headers,
-        },
-    });
-}
-
 function adminStatsAuthorized(request: NextRequest): NextResponse | null {
     const expectedPassword = process.env.ADMIN_STATS_PASSWORD;
     const expectedUsername = process.env.ADMIN_STATS_USERNAME || 'admin';
@@ -115,14 +105,17 @@ function pruneExpiredBuckets(now: number) {
 
 function rateLimitResponse(rule: RateLimitRule, entry: RateLimitEntry, now: number) {
     const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
-    return jsonNoStore(
+    return NextResponse.json(
         { error: 'Too many requests. Please try again shortly.' },
-        429,
         {
-            'Retry-After': String(retryAfterSeconds),
-            'X-RateLimit-Limit': String(rule.limit),
-            'X-RateLimit-Remaining': '0',
-            'X-RateLimit-Reset': String(Math.ceil(entry.resetAt / 1000)),
+            status: 429,
+            headers: {
+                ...noStoreHeaders,
+                'Retry-After': String(retryAfterSeconds),
+                'X-RateLimit-Limit': String(rule.limit),
+                'X-RateLimit-Remaining': '0',
+                'X-RateLimit-Reset': String(Math.ceil(entry.resetAt / 1000)),
+            },
         }
     );
 }

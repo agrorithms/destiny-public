@@ -47,8 +47,7 @@ export default async function AdminStatsPage() {
 
     // The same number and rule the crawler switches on, so the lag and the mode beside it always
     // agree: counted from the end of a Maintenance Pause when that is later, unlike the raw age.
-    // The age is absent from snapshots saved before the field existed, hence the ?? null.
-    const scannerLag = getScannerLag({ ...stats, secondsSinceScannerRaid: stats.secondsSinceScannerRaid ?? null });
+    const scannerLag = getScannerLag(stats);
 
     return (
         <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">

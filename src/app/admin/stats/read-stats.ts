@@ -1,8 +1,7 @@
-import { getBungieMaintenanceStatus } from '@/lib/bungie/maintenance';
 import { isDatabaseMaintenanceError } from '@/lib/db';
 import { readAdminStatsSnapshot } from '@/lib/maintenance/snapshots';
 import { readMaintenanceState, type MaintenanceState } from '@/lib/maintenance/state';
-import { getSystemStats, type SystemStats } from '@/lib/system-stats';
+import { getMaintenanceFields, getSystemStats, type SystemStats } from '@/lib/system-stats';
 
 export interface AdminStats {
     /** Null while the database is closed and no snapshot was taken. */
@@ -16,21 +15,15 @@ export interface AdminStats {
     maintenance: MaintenanceState;
 }
 
-/** The snapshot's figures, with its maintenance fields brought up to date: it was taken before the cleanup it is shown during. */
-function withCurrentMaintenance(snapshot: SystemStats): SystemStats {
-    const current = getBungieMaintenanceStatus();
+/**
+ * The snapshot's figures, with its maintenance fields brought up to date: it was taken before the
+ * cleanup it is shown during. Snapshots saved before `secondsSinceScannerRaid` existed lack it.
+ */
+function fromSnapshot(snapshot: SystemStats): SystemStats {
     return {
         ...snapshot,
-        bungieMaintenanceActive: current.active,
-        bungieMaintenanceUntil: current.until,
-        bungieMaintenanceRemainingMs: current.remainingMs,
-        isVacuuming: current.isVacuuming,
-        dbQuiesceActive: current.dbQuiesceActive,
-        cleanupStatus: current.cleanupStatus,
-        cleanupStartedAt: current.cleanupStartedAt,
-        cleanupFinishedAt: current.cleanupFinishedAt,
-        snapshotGeneratedAt: current.snapshotGeneratedAt,
-        lastVacuumCompletedAt: current.lastVacuumCompletedAt,
+        ...getMaintenanceFields(),
+        secondsSinceScannerRaid: snapshot.secondsSinceScannerRaid ?? null,
     };
 }
 
@@ -42,7 +35,7 @@ export function readAdminStats(): AdminStats {
 
         const snapshot = readAdminStatsSnapshot();
         return {
-            stats: snapshot && withCurrentMaintenance(snapshot.data),
+            stats: snapshot && fromSnapshot(snapshot.data),
             snapshotGeneratedAt: snapshot && snapshot.snapshotGeneratedAt,
             maintenance: readMaintenanceState(),
         };

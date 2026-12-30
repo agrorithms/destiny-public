@@ -1,9 +1,8 @@
-import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { recordBungieMaintenancePause } from '../src/lib/bungie/maintenance';
 import { generateMaintenanceSnapshots } from '../src/lib/maintenance/snapshots';
-import { getSnapshotDir, updateMaintenanceState } from '../src/lib/maintenance/state';
-import { resetMaintenanceState } from '../tests/helpers/bungie-maintenance';
+import { updateMaintenanceState } from '../src/lib/maintenance/state';
+import { removeMaintenanceSnapshots, resetMaintenanceState } from '../tests/helpers/bungie-maintenance';
 import { clearCrawlerSignals, setCrawlerSignal } from '../tests/helpers/crawler-state';
 import { withDbQuiesced } from '../tests/helpers/db-quiesce';
 import { E2E_ADMIN_PASSWORD, E2E_ADMIN_USERNAME } from './support/server';
@@ -29,7 +28,7 @@ test.use({
 // Every later spec reads the same state file and the same Tracker.
 test.afterEach(() => {
     resetMaintenanceState();
-    fs.rmSync(getSnapshotDir(), { recursive: true, force: true });
+    removeMaintenanceSnapshots();
     clearCrawlerSignals('heartbeat', 'session_heartbeat');
 });
 

@@ -1,10 +1,8 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/api/status/route';
 import { generateMaintenanceSnapshots } from '@/lib/maintenance/snapshots';
 import { updateMaintenanceState } from '@/lib/maintenance/state';
-import { maintenanceStateFile, resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { removeMaintenanceSnapshots, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { clearCrawlerSignals, setCrawlerSignal } from '../helpers/crawler-state';
 import { resetTestDb, testDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
@@ -53,10 +51,6 @@ async function answer() {
     return { http: response.status, cacheControl: response.headers.get('Cache-Control'), text: await response.text() };
 }
 
-function removeSnapshots(): void {
-    fs.rmSync(path.join(path.dirname(maintenanceStateFile()), 'maintenance-snapshots'), { recursive: true, force: true });
-}
-
 beforeEach(() => {
     vi.stubEnv('SESSION_HEARTBEAT_STALE_SEC', undefined);
     vi.stubEnv('SCANNER_LAG_THRESHOLD_SEC', undefined);
@@ -64,7 +58,7 @@ beforeEach(() => {
     vi.setSystemTime(NOW);
     resetTestDb();
     resetMaintenanceState();
-    removeSnapshots();
+    removeMaintenanceSnapshots();
     setCrawlerSignal('heartbeat', ago(12));
     setCrawlerSignal('session_heartbeat', ago(34));
     testDb()
@@ -80,7 +74,7 @@ afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
     resetMaintenanceState();
-    removeSnapshots();
+    removeMaintenanceSnapshots();
 });
 
 describe('with the database open', () => {

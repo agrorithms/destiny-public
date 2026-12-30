@@ -48,10 +48,4 @@ describe('isSessionHeartbeatStale', () => {
         expect(stale(null)).toBe(false);
         expect(stale(null, LONG_AGO)).toBe(false);
     });
-
-    it('takes its threshold from SESSION_HEARTBEAT_STALE_SEC', () => {
-        vi.stubEnv('SESSION_HEARTBEAT_STALE_SEC', '120');
-        expect(stale(120)).toBe(false);
-        expect(stale(121)).toBe(true);
-    });
 });

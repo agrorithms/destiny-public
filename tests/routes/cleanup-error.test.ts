@@ -8,7 +8,7 @@ import { GET as recentFinishes } from '@/app/api/recent-finishes/route';
 import { GET as status } from '@/app/api/status/route';
 import { generateMaintenanceSnapshots } from '@/lib/maintenance/snapshots';
 import { getSnapshotPath, updateMaintenanceState } from '@/lib/maintenance/state';
-import { resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { removeMaintenanceSnapshots, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { resetTestDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
 
@@ -37,6 +37,7 @@ beforeEach(() => {
 
 afterEach(() => {
     resetMaintenanceState();
+    removeMaintenanceSnapshots();
 });
 
 function expectNoError(text: string): void {

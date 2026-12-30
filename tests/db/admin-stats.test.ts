@@ -1,10 +1,9 @@
-import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAdminStats } from '@/app/admin/stats/read-stats';
 import { recordBungieMaintenancePause } from '@/lib/bungie/maintenance';
-import { generateMaintenanceSnapshots } from '@/lib/maintenance/snapshots';
-import { getSnapshotPath, updateMaintenanceState } from '@/lib/maintenance/state';
-import { resetMaintenanceState } from '../helpers/bungie-maintenance';
+import { generateMaintenanceSnapshots, readAdminStatsSnapshot } from '@/lib/maintenance/snapshots';
+import { updateMaintenanceState, writeSnapshot } from '@/lib/maintenance/state';
+import { removeMaintenanceSnapshots, resetMaintenanceState } from '../helpers/bungie-maintenance';
 import { setCrawlerSignal } from '../helpers/crawler-state';
 import { resetTestDb, testDb } from '../helpers/db';
 import { withDbQuiesced } from '../helpers/db-quiesce';
@@ -12,21 +11,19 @@ import { seedPlayer } from '../helpers/seed';
 
 /** What the admin page is drawn from: the live figures, or the last snapshot while the database is closed. */
 
-const removeSnapshot = () => fs.rmSync(getSnapshotPath('admin-stats'), { force: true });
-
 const closed = () => withDbQuiesced(async () => readAdminStats());
 
 beforeEach(() => {
     resetTestDb();
     resetMaintenanceState();
-    removeSnapshot();
+    removeMaintenanceSnapshots();
     setCrawlerSignal('heartbeat', new Date(Date.now() - 10_000));
     seedPlayer('4611000000000001');
 });
 
 afterEach(() => {
     resetMaintenanceState();
-    removeSnapshot();
+    removeMaintenanceSnapshots();
 });
 
 it('reads the live figures and the current maintenance state while the database is open', () => {
@@ -69,6 +66,14 @@ describe('while a cleanup has the database closed', () => {
             lastVacuumCompletedAt: 2_000,
         });
         expect(stats?.bungieMaintenanceRemainingMs).toBeGreaterThan(0);
+    });
+
+    it("reads the newest scanned raid's age as missing from a snapshot saved before it was kept", async () => {
+        generateMaintenanceSnapshots();
+        const saved = readAdminStatsSnapshot()!;
+        writeSnapshot('admin-stats', { ...saved, data: { ...saved.data, secondsSinceScannerRaid: undefined } });
+
+        expect((await closed()).stats?.secondsSinceScannerRaid).toBeNull();
     });
 
     it('still has the maintenance state when no snapshot was taken', async () => {

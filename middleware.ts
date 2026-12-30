@@ -89,34 +89,6 @@ function adminStatsAuthorized(request: NextRequest): NextResponse | null {
     return null;
 }
 
-function discoveryAuthorized(request: NextRequest): NextResponse | null {
-    const expectedToken = process.env.DISCOVERY_API_TOKEN;
-    if (!expectedToken) {
-        return jsonNoStore({ error: 'Discovery API token is not configured.' }, 503);
-    }
-
-    const authorization = request.headers.get('authorization') || '';
-    const bearerToken = authorization.startsWith('Bearer ')
-        ? authorization.slice('Bearer '.length).trim()
-        : '';
-    const headerToken = request.headers.get('x-admin-api-key') || '';
-    const token = bearerToken || headerToken;
-
-    if (!token) {
-        return jsonNoStore(
-            { error: 'Discovery authentication required.' },
-            401,
-            { 'WWW-Authenticate': 'Bearer realm="Discovery API"' }
-        );
-    }
-
-    if (token !== expectedToken) {
-        return jsonNoStore({ error: 'Invalid discovery authentication token.' }, 403);
-    }
-
-    return null;
-}
-
 function getClientIp(request: NextRequest): string {
     const cfIp = request.headers.get('cf-connecting-ip');
     if (cfIp) return cfIp;
@@ -186,7 +158,7 @@ function applyRateLimit(request: NextRequest, rules: RateLimitRule[]): NextRespo
 }
 
 function isAdminStatsPath(pathname: string): boolean {
-    return pathname === '/api/stats' || pathname === '/admin/stats' || pathname.startsWith('/admin/stats/');
+    return pathname === '/admin/stats' || pathname.startsWith('/admin/stats/');
 }
 
 function getRateLimitRules(request: NextRequest): RateLimitRule[] {
@@ -225,10 +197,6 @@ function getRateLimitRules(request: NextRequest): RateLimitRule[] {
         return [{ bucket: 'status', limit: 120, windowMs: 60_000 }];
     }
 
-    if (pathname === '/api/discovery') {
-        return [{ bucket: 'discovery', limit: 3, windowMs: 15 * 60_000 }];
-    }
-
     // Reserved before any /api/gos10k route exists. More generous than the default below:
     // this is read-only SQLite over a frozen file, not a Bungie-backed endpoint.
     if (pathname.startsWith('/api/gos10k/')) {
@@ -249,11 +217,6 @@ export function middleware(request: NextRequest) {
 
     if (isAdminStatsPath(pathname)) {
         const authResponse = adminStatsAuthorized(request);
-        if (authResponse) return authResponse;
-    }
-
-    if (pathname === '/api/discovery') {
-        const authResponse = discoveryAuthorized(request);
         if (authResponse) return authResponse;
     }
 

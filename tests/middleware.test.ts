@@ -163,15 +163,4 @@ describe('the routes with a rule of their own', () => {
         vi.advanceTimersByTime(50 * 60_000);
         expect(status(address, '/api/players/3/1?refresh=1')).toBe(200);
     });
-
-    it('discovery takes 3 requests every 15 minutes', () => {
-        vi.stubEnv('DISCOVERY_API_TOKEN', 'a-test-token');
-        const headers = { authorization: 'Bearer a-test-token' };
-        const address = newAddress();
-        expect(refused(3, address, '/api/discovery', headers)).toBe(0);
-        expect(status(address, '/api/discovery', headers)).toBe(429);
-
-        vi.advanceTimersByTime(15 * 60_000);
-        expect(status(address, '/api/discovery', headers)).toBe(200);
-    });
 });

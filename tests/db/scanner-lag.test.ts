@@ -50,8 +50,8 @@ describe('getNewestScannerRaidEndedAt', () => {
     it('ignores crawler, discovery and verify rows newer than the newest scanner row', () => {
         seedEndingAt('scanner', 1_000_000);
         seedEndingAt('crawler', 5_000_000);
-        seedEndingAt('discover', 6_000_000); // the PM2 discovery process (src/lib/discovery/snowball.ts)
-        seedEndingAt('discover backscan', 6_500_000); // scripts/discover.ts
+        seedEndingAt('discover', 6_000_000); // npm run discover, its bulk half (src/lib/discovery/snowball-concurrent.ts)
+        seedEndingAt('discover backscan', 6_500_000); // npm run discover, its backward scan (scripts/discover.ts)
         seedEndingAt('verify', 7_000_000);
         expect(getNewestScannerRaidEndedAt()).toBe(endedAt(1_000_000));
     });

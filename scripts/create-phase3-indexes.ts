@@ -4,7 +4,7 @@
  * Behavior-neutral: nothing reads these indexes until the Deploy 2 reader cutover.
  * Run with ingestion (crawler/scanner/discover) stopped — `CREATE INDEX` takes a
  * write lock and is not instant on millions of rows. Wraps the run in the
- * `isVacuuming` gate so /api/discovery and ad-hoc discover bail during the lock;
+ * `isVacuuming` gate so an ad-hoc `npm run discover` bails during the lock;
  * the web tier stays up (WAL readers are unaffected; nothing reads these yet).
  *
  *   npm run create-phase3-indexes   # or: npx tsx scripts/create-phase3-indexes.ts

@@ -64,7 +64,10 @@ type MaintenanceFields = Pick<
     | 'lastVacuumCompletedAt'
 >;
 
-/** The maintenance half of the stats, as it is now. It needs no database, so it can also bring a snapshot up to date. */
+/**
+ * The maintenance half of the stats, as it is now. It needs no database, so it can also bring a snapshot up to date.
+ * `cleanupError` is left out on purpose: these fields feed public answers. The admin page reads it from the state file.
+ */
 export function getMaintenanceFields(): MaintenanceFields {
     const status = getBungieMaintenanceStatus();
     return {
@@ -83,6 +86,7 @@ export function getMaintenanceFields(): MaintenanceFields {
 
 export function getStatusStats(): StatusStats {
     const crawlerStatus = getCrawlerStatus();
+    const maintenanceFields = getMaintenanceFields();
 
     const newestScannerRaid = getNewestScannerRaidEndedAt();
     const db = getDb();
@@ -114,7 +118,7 @@ export function getStatusStats(): StatusStats {
         sessionWatchdogTrips: crawlerStatus.sessionWatchdogTrips,
         secondsSinceScannerRaid:
             newestScannerRaid === null ? null : Math.floor(Date.now() / 1000) - newestScannerRaid,
-        ...getMaintenanceFields(),
+        ...maintenanceFields,
         scanner: scannerStats,
     };
 }

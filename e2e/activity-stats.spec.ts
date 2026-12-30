@@ -87,6 +87,8 @@ async function drawnRaids(page: Page): Promise<string[]> {
 // before it, `activity.spec.ts` after; neither visits `view=stats`). Maintenance shows only on a
 // cache miss: a frame already cached would be served, as the chart's series is, so this request
 // must be the run's first for the 24-hour stats tab. The check below says so if it isn't.
+// For 20 s afterwards (CACHE_NEGATIVE_MS) that tab still shows maintenance, with the database open
+// again, so a test that needs its 24-hour cards can't come soon after this one.
 test.describe('the Raid Stats tab during maintenance', () => {
     test('says the stats are unavailable and keeps the tabs and links (the run\'s first 24h stats request)', async ({ page }) => {
         await withDbQuiesced(async () => {

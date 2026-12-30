@@ -1118,3 +1118,31 @@ where its own query takes about 0.3 s. Every other board of that window is then 
 The per-raid query pins `pgcrs` as the outer table with `CROSS JOIN`, as `runLeaderboardRows` does
 (2026-11-24). With no statistics the raid key alone already gives that order, so
 `tests/db/leaderboard-join-order.test.ts` also checks it under statistics that favour `pgcr_players`.
+
+---
+
+## 2026-12-29 — A cache entry waits after a failed query before trying again (#9050)
+
+When a stale leaderboard or `/activity` entry failed to refresh, the next read queued another try, and an
+`/activity` entry with nothing cached ran its failing query on every visit. Both now wait
+`CACHE_NEGATIVE_MS` (20 s) from the failure. A stale entry serves its old value meanwhile. The wait is
+fixed and per entry, another failure starts it again, and a success ends it.
+
+This is a safeguard, found by reading the code and not seen on prod. The usual failure, a closed
+database, throws at once. A query that fails slowly blocks the web worker and holds up the refresh queue.
+
+**Accepted:**
+
+- An entry can take up to 20 s longer to recover, for example after a Downtime Cleanup reopens the
+  database. The leaderboard's `stale-error` responses already carry an `s-maxage` of 60 to 600 s.
+- A visitor to `/activity` with nothing cached can see the error or the maintenance message for up to 20 s
+  after the cause is gone. The leaderboard already worked this way.
+- The warmer gets no exception. If a read failed just before its turn, that window waits for the next
+  turn, 7 minutes later by default, or for any read after the wait.
+- 13 stale Fastest Clears entries can still make 13 failing tries per wait.
+
+**Rejected:**
+
+- *A wait that grows with each failure.* Recovery would be slower, for a case nobody has seen.
+- *One wait shared by all entries.* One raid's failing query would stop healthy boards refreshing.
+- *A separate setting for stale entries.* One is easier to understand.

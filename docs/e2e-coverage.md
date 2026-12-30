@@ -50,6 +50,7 @@ Playwright flows:
 - The nav's player search — the Tracker asked 150 ms after the last keystroke and Bungie after 700 ms, on the page's own clock, a Tracked Player found by the start of their name whichever search answers first, only players matching the finished text listed in both response orders, rows that no longer match gone before either search answers, an exact match for earlier text not stopping the next from asking Bungie, the "More players on Bungie" line, "No players found" only once both searches have finished, one search failing with the other still usable and its error readable in the light theme, a code of five digits or more finding nobody without asking Bungie, Enter and the Search button opening only a clear match (never one from the previous list, nobody for a shared Base Name, `Name #1234` read as `Name#1234`), an Enter pressed early opening the player once found and cancelled by typing, Escape, an arrow key, clicking elsewhere or tabbing out, no automatic highlight and a highlight kept on its player as results arrive, the list closed after Escape until the down arrow or typing, the box cleared and no longer focused on opening a player, a scrolling list that is not a Tab stop, the combobox, option and status roles with the active descendant, the highlighted row scrolled into view, and the list at phone width with the longest names
 - The profile page's poll request — a raiding player's id and type posted to `profile-viewed` with no other field than the `poll`/`history` flags, the viewed player's history crawl queued in the same single request (and `poll:false` alone for a player with no raid and no session, `history:false` for an account-wide-private player, nothing at all for one with nothing stored), a private player found through a teammate also naming that teammate (polled, never crawled), a stored session with no live activity still asking, a 429 or a lost request leaving the card as it was, and a viewed raiding player with no row listed on `/active-sessions` after one poll cycle (run in the test process against the fixture Tracker)
 - The homepage's Just Finished panel — a row's raid, Difficulty (left out on Normal), Checkpoint badge, duration, kills and deaths with a member who left counted but not named, the age worked out on the browser's clock with an end time still to come reading "just now", names linking to profiles and the icon to raid.report with the row itself not clickable, five rows at phone width with 26-character names whole, the unavailable message with no rows and the rest of the homepage working when the list answers an error, the request is lost or the Tracker's database is closed, a refresh every 30 seconds bringing a new row in mid-list with the rows around it left alone, that row fading except under reduced motion and nothing fading on first load, the rows held while hovered (by a mouse already there while the panel loaded too) or focused from the keyboard and catching up after, a tap or a clicked link not holding them, ages moving on between refreshes and while held, no requests while the tab is hidden and one at once on return, the rows kept under the unavailable message when a refresh fails or the database closes, the quiet message (from a stubbed answer) and the maintenance message above the rows, one at a time and gone once they no longer apply, the maintenance one below the site-wide banner at phone width, a message waiting with the rows while the panel is held, and the count of new finishes waiting at the end of the heading line while hovered or focused, moving nothing and counting only the five visible rows at phone width
+- The `/admin/stats` login — a visit without it refused, the page opening with it, and, over HTTP with no page, ten wrong logins from one address closing the page to that address
 
 Caveats:
 
@@ -284,8 +285,8 @@ Nothing here was attempted. It was scoped out, not found to be hard.
 8. **Everything else from the session's shortlist**: API error and empty states,
    ~~`BungieMaintenanceAlert`~~ (done, #9043: now `MaintenanceBanner`), freshness
    timestamps re-rendering (via Playwright's clock API), calm updates on `/active-sessions`, ~~`PlayerSearch`
-   debounce~~ (done, #308 and #309: `player-search.spec.ts`), admin
-   auth, a mobile-viewport pass, the OG image route, an accessibility smoke pass
+   debounce~~ (done, #308 and #309: `player-search.spec.ts`), ~~admin
+   auth~~ (done, #9052: `admin-login.spec.ts`), a mobile-viewport pass, the OG image route, an accessibility smoke pass
    (`RaidMultiSelect` is a known first finding — see §4).
 
    Two notes so these are not misread:
@@ -3563,3 +3564,21 @@ discovery, whose token wasn't set.
 ### What is still NOT covered
 
 - `/admin/stats` in a browser: its login is tested by calling the middleware, and its content not at all.
+
+## 2026-12-29 — #9052 the admin page limits failed logins
+
+`e2e/admin-login.spec.ts` — three specs. In a browser, `/admin/stats` answers 401 with no login and opens with
+the right one. Over HTTP, ten wrong logins from one address get 401, then the right login gets 429. The
+rules (what counts as a failure, when the page opens again, other addresses) are `tests/middleware.test.ts`'s.
+The e2e server now has an admin login of its own, set in `playwright.config.ts`.
+
+The wrong logins come from `203.0.113.30` plus the retry number, an address no other test uses. The rule for
+new specs is beside the login in `e2e/support/server.ts`.
+
+**Red run.** On a build without the change, the right login got 401, because the server didn't know it, and so
+did the request after ten wrong ones. The spec with no login already passed there. Its bite proof is a
+deliberate break, since reverted: with `/admin/stats` out of the middleware's matcher it got 200.
+
+### What is still NOT covered
+
+- What the admin page shows below its heading, and the page in `visual:check`.

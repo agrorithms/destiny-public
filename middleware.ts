@@ -30,12 +30,12 @@ const noStoreHeaders = {
     'Cache-Control': 'no-store',
 };
 
-function unauthorizedResponse(realm = 'Admin Stats') {
+function unauthorizedResponse() {
     return new NextResponse('Authentication required', {
         status: 401,
         headers: {
             ...noStoreHeaders,
-            'WWW-Authenticate': `Basic realm="${realm}"`,
+            'WWW-Authenticate': 'Basic realm="Admin Stats"',
         },
     });
 }

@@ -1,7 +1,7 @@
 import { expect, test } from './support/test-fixtures';
 
 /**
- * The API's default rate limit and two retired routes, over real HTTP against the built app.
+ * The API's default rate limit and the retired routes, over real HTTP against the built app.
  *
  * tests/middleware.test.ts covers the limits by calling the middleware, and the matcher apart from
  * it. Only a running server shows that the build applies one to the other.
@@ -15,6 +15,22 @@ test('the raid stats and session history API routes are gone', async ({ request 
     const headers = { 'x-forwarded-for': '203.0.113.1' };
     for (const path of ['/api/analytics/raid-stats', '/api/analytics/sessions']) {
         expect((await request.get(path, { headers })).status(), path).toBe(404);
+    }
+});
+
+// Asked with and without a login: a check left behind for a route that is gone would answer first.
+test('the discovery and stats API routes are gone, with or without a login', async ({ request }) => {
+    const logins: Record<string, string>[] = [
+        {},
+        { authorization: `Basic ${Buffer.from('admin:not-the-password').toString('base64')}` },
+        { authorization: 'Bearer not-the-token' },
+    ];
+    for (const login of logins) {
+        const headers = { 'x-forwarded-for': '203.0.113.20', ...login };
+        const sentWith = login.authorization ?? 'no login';
+        expect.soft((await request.get('/api/stats', { headers })).status(), `GET stats, ${sentWith}`).toBe(404);
+        expect.soft((await request.get('/api/discovery', { headers })).status(), `GET discovery, ${sentWith}`).toBe(404);
+        expect.soft((await request.post('/api/discovery', { headers, data: {} })).status(), `POST discovery, ${sentWith}`).toBe(404);
     }
 });
 

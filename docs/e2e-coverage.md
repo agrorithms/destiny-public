@@ -55,7 +55,7 @@ Caveats:
 
 - Tile view itself has had no per-fireteam coverage since #157 (#153).
 - One server-side spec, with no browser page, drives the client-write guard on `profile-viewed`, the middleware's per-address limit on it, and the retired write paths' (including `queue-crawl`) 404/405 over HTTP.
-- Another server-side spec, `e2e/api-default-limit.spec.ts`, drives the default rate limit on an API path with no rule of its own, and the 404 of the two removed analytics routes, over HTTP.
+- Another server-side spec, `e2e/api-default-limit.spec.ts`, drives the default rate limit on an API path with no rule of its own, and the 404 of the removed analytics, discovery and stats routes, over HTTP.
 
 Outside those, browser behaviour is unverified. Say so plainly rather than implying the
 server-side checks covered it.
@@ -3549,3 +3549,17 @@ stored values the page accepts failed the reload spec.
 
 - Fastest Clears for several raids chosen in the raid picker: how the server puts those boards together is
   covered by the route tests only.
+
+## 2026-12-29 — #9051 the unused discovery and stats API routes are gone
+
+One more spec in `e2e/api-default-limit.spec.ts`, over HTTP with no browser page. GET and POST
+`/api/discovery` and GET `/api/stats` answer 404, each asked with no login, a Basic login and a Bearer
+token, so neither a route nor a login check left behind for one would pass. The admin page's login is
+`tests/middleware.test.ts`'s.
+
+**Red run.** On a build with the routes still there, all nine answers were wrong: 401 for stats and 503 for
+discovery, whose token wasn't set.
+
+### What is still NOT covered
+
+- `/admin/stats` in a browser: its login is tested by calling the middleware, and its content not at all.

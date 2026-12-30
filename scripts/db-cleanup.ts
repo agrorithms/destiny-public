@@ -7,7 +7,7 @@
  *   npm run db-cleanup            # or: npx tsx scripts/db-cleanup.ts
  *
  * Run with ingestion stopped. VACUUM holds an exclusive lock and needs ≈ DB-size free disk.
- * Wraps the run in the existing `isVacuuming` gate so /api/discovery and ad-hoc discover bail
+ * Wraps the run in the existing `isVacuuming` gate so an ad-hoc `npm run discover` bails
  * during the lock; the web tier otherwise stays up (WAL readers are unaffected).
  *
  * Mirrors the proven sequence in src/lib/bungie/maintenance.ts (validateQuickCheck /

@@ -1001,7 +1001,7 @@ and the restart itself is a short break.
 
 1. **Stop everything that writes names:** `pm2 stop crawler scanner`, and any `npm run discover` that is
    running (`pgrep -af discover`). Don't call `POST /api/discovery` until step 6 is done: the old `web`
-   would store players without the new columns.
+   would store players without the new columns. *(2026-12-29: that route is gone, #9051.)*
 2. **Take a backup:** `npx tsx scripts/backup-db.ts`. If today's file already exists, move it aside first.
 3. **Get the new source,** without building: `git pull`. The running `web` doesn't read it.
 4. **Fill,** inside `tmux` or `screen`:

@@ -4,8 +4,9 @@ import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { config, middleware } from '../middleware';
 
 /**
- * The middleware's rate limits, through the middleware itself. Its counts last as long as the
- * module and are kept per address, so every test sends from an address of its own.
+ * The middleware's rate limits and the admin page's login, through the middleware itself. Its
+ * counts last as long as the module and are kept per address, so every test sends from an address
+ * of its own.
  */
 
 let lastAddress = 0;
@@ -21,8 +22,8 @@ function status(address: string, path: string, headers: Record<string, string> =
 }
 
 /** How many of `count` requests in a row were refused for being over a limit. */
-function refused(count: number, address: string, path: string, headers?: Record<string, string>): number {
-    return Array.from({ length: count }, () => status(address, path, headers)).filter((code) => code === 429).length;
+function refused(count: number, address: string, path: string): number {
+    return Array.from({ length: count }, () => status(address, path)).filter((code) => code === 429).length;
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -44,6 +45,32 @@ describe('the rate limit of the local player search', () => {
 
         vi.advanceTimersByTime(60_000);
         expect(status(address, search)).toBe(200);
+    });
+});
+
+describe("the admin page's login", () => {
+    const basic = (login: string) => ({ authorization: `Basic ${btoa(login)}` });
+
+    beforeEach(() => {
+        vi.stubEnv('ADMIN_STATS_USERNAME', 'keeper');
+        vi.stubEnv('ADMIN_STATS_PASSWORD', 'a-test-password');
+    });
+
+    it.each(['/admin/stats', '/admin/stats/below'])('%s asks for a login and opens with the right one', (path) => {
+        const address = newAddress();
+        const asked = middleware(new NextRequest(`http://localhost:3100${path}`));
+        expect(asked.status).toBe(401);
+        // What makes a browser show its login box.
+        expect(asked.headers.get('www-authenticate')).toBe('Basic realm="Admin Stats"');
+
+        expect(status(address, path, basic('keeper:not-the-password'))).toBe(401);
+        expect(status(address, path, basic('somebody:a-test-password'))).toBe(401);
+        expect(status(address, path, basic('keeper:a-test-password'))).toBe(200);
+    });
+
+    it('stays shut when no password is set', () => {
+        vi.stubEnv('ADMIN_STATS_PASSWORD', '');
+        expect(status(newAddress(), '/admin/stats', basic('keeper:'))).toBe(503);
     });
 });
 
@@ -136,16 +163,5 @@ describe('the routes with a rule of their own', () => {
 
         vi.advanceTimersByTime(50 * 60_000);
         expect(status(address, '/api/players/3/1?refresh=1')).toBe(200);
-    });
-
-    it('discovery takes 3 requests every 15 minutes', () => {
-        vi.stubEnv('DISCOVERY_API_TOKEN', 'a-test-token');
-        const headers = { authorization: 'Bearer a-test-token' };
-        const address = newAddress();
-        expect(refused(3, address, '/api/discovery', headers)).toBe(0);
-        expect(status(address, '/api/discovery', headers)).toBe(429);
-
-        vi.advanceTimersByTime(15 * 60_000);
-        expect(status(address, '/api/discovery', headers)).toBe(200);
     });
 });

@@ -22,7 +22,10 @@
 export interface SwrOptions {
     freshMs: number;
     staleMs: number;
-    /** How long to suppress re-running a failing compute. 0 / undefined disables. */
+    /**
+     * How long an entry waits after its compute fails before it is computed again, whether or not
+     * it still has a stale value to serve. Each failure starts the wait again. 0 or unset: no wait.
+     */
     negativeMs?: number;
 }
 
@@ -129,9 +132,8 @@ function scheduleRefresh(key: string, compute: Compute): void {
 /**
  * Runs the oldest waiting refresh, then comes back for the next one on a later turn. On
  * success it updates the value; on failure it keeps the existing (stale) value and leaves a
- * negative marker, which makes reads report `stale-error` (serve-stale-on-error). The marker
- * doesn't space out the retries: each stale read queues another. Only a read with nothing
- * usable cached holds off, for `negativeMs`.
+ * negative marker, which makes reads report `stale-error` (serve-stale-on-error) until a
+ * refresh succeeds. No read queues another for `negativeMs` after the failure.
  */
 async function runNextRefresh(store: Store): Promise<void> {
     const next = store.refreshQueue.entries().next();
@@ -161,6 +163,11 @@ async function computeBlocking<T>(key: string, compute: () => T | Promise<T>): P
     return running ?? computeAndStore(store, key, compute);
 }
 
+/** Whether a failure was too recent to try again. `<`, so no wait means none, even in the millisecond of the failure. */
+function isWaiting(negative: NegativeMarker | undefined, now: number, opts: SwrOptions): negative is NegativeMarker {
+    return negative !== undefined && now - negative.failedAt < (opts.negativeMs ?? 0);
+}
+
 /** Whether a read of `key` would be answered at once, fresh or stale, rather than computing it. */
 export function hasUsableEntry(key: string, opts: SwrOptions): boolean {
     const entry = getStore().values.get(key);
@@ -176,23 +183,22 @@ export async function getOrCompute<T>(
     const now = Date.now();
     const entry = store.values.get(key) as Entry<T> | undefined;
     const age = entry ? now - entry.storedAt : Infinity;
+    const negative = store.negatives.get(key);
+    const waiting = isWaiting(negative, now, opts);
 
     // 1. Fresh
     if (entry && age <= opts.freshMs) {
         return { value: entry.value, state: 'hit' };
     }
 
-    // 2. Stale — serve now, refresh in the background (single-flight)
+    // 2. Stale — serve now, refresh in the background (single-flight) unless one just failed
     if (entry && age <= opts.staleMs) {
-        scheduleRefresh(key, compute);
-        const failing = store.negatives.has(key);
-        return { value: entry.value, state: failing ? 'stale-error' : 'stale' };
+        if (!waiting) scheduleRefresh(key, compute);
+        return { value: entry.value, state: negative ? 'stale-error' : 'stale' };
     }
 
     // 3. Miss (no value, or older than the stale window)
-    const negative = store.negatives.get(key);
-    const negativeMs = opts.negativeMs ?? 0;
-    if (negative && now - negative.failedAt <= negativeMs) {
+    if (waiting) {
         // Skip the (likely still-failing, blocking) compute and re-throw the
         // original error so callers' existing error handling kicks in.
         throw negative.error;

@@ -9,8 +9,8 @@ export interface MaintenanceLine {
 
 /** From the pause's end time: the stored `bungieMaintenanceActive` stays true after a pause is over. */
 function describePause(state: MaintenanceState): string {
-    if (state.bungieMaintenanceUntil === null) return 'none recorded';
-    const end = formatUtc(state.bungieMaintenanceUntil, 'at an unknown time');
+    const end = formatUtc(state.bungieMaintenanceUntil, '');
+    if (!end) return 'none recorded';
     return getPauseRemainingMs(state) > 0 ? `active until ${end}` : `ended ${end}`;
 }
 

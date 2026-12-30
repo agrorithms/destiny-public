@@ -76,6 +76,15 @@ describe('while a cleanup has the database closed', () => {
         expect((await closed()).stats?.secondsSinceScannerRaid).toBeNull();
     });
 
+    it('reads a snapshot file with no figures in it as no snapshot', async () => {
+        writeSnapshot('admin-stats', { maintenanceSnapshot: true, snapshotGeneratedAt: 1_000 });
+
+        const { stats, snapshotGeneratedAt, maintenance } = await closed();
+        expect(stats).toBeNull();
+        expect(snapshotGeneratedAt).toBeNull();
+        expect(maintenance.dbQuiesceActive).toBe(true);
+    });
+
     it('still has the maintenance state when no snapshot was taken', async () => {
         updateMaintenanceState((state) => ({ ...state, cleanupStatus: 'running' }));
 

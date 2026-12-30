@@ -4,7 +4,7 @@ import { readMaintenanceState, type MaintenanceState } from '@/lib/maintenance/s
 import { getMaintenanceFields, getSystemStats, type SystemStats } from '@/lib/system-stats';
 
 export interface AdminStats {
-    /** Null while the database is closed and no snapshot was taken. */
+    /** Null while the database is closed and there is no snapshot with figures in it. */
     stats: SystemStats | null;
     /** When `stats` were read, if they come from a snapshot; null when they are live. */
     snapshotGeneratedAt: number | null;

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { turn } from '../../../tests/helpers/event-loop';
 import { __resetSwrCacheForTests, getOrCompute } from './swr-cache';
 
 beforeEach(() => { __resetSwrCacheForTests(); });
@@ -26,9 +27,6 @@ describe('a background refresh that fails', () => {
         expect(await read(() => 'second')).toEqual({ value: 'second', state: 'stale' });
     });
 });
-
-/** One event-loop turn. */
-const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 async function turns(count: number): Promise<void> {
     for (let i = 0; i < count; i++) await turn();
@@ -135,6 +133,49 @@ describe('an entry that gets too old to serve while its refresh is waiting', () 
 
         await turns(6);
         expect(log).toEqual(['late', 'ahead']);
+    });
+});
+
+describe('requests that arrive while the value they need is being computed', () => {
+    const opts = { freshMs: 1_000, staleMs: 10_000 };
+    let computes: number;
+
+    beforeEach(() => {
+        computes = 0;
+        vi.useFakeTimers({ toFake: ['Date'] });
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** Three requests for one entry at once. The compute takes a turn, then ends as `finish` says. */
+    function threeAtOnce(finish: () => string) {
+        const compute = async () => {
+            computes += 1;
+            await turn();
+            return finish();
+        };
+        return Promise.allSettled([1, 2, 3].map(() => getOrCompute('board', opts, compute)));
+    }
+    const failing = () => { throw new Error('the database is closed'); };
+    const failed = { status: 'rejected', reason: new Error('the database is closed') };
+
+    it('share the value of the one compute', async () => {
+        const answered = { status: 'fulfilled', value: { value: 'new', state: 'miss' } };
+
+        expect(await threeAtOnce(() => 'new')).toEqual([answered, answered, answered]);
+        expect(computes).toBe(1);
+    });
+
+    it('all get its error when it fails, and none of them computes again', async () => {
+        expect(await threeAtOnce(failing)).toEqual([failed, failed, failed]);
+        expect(computes).toBe(1);
+    });
+
+    it('all get its error when it fails, not the old value that was too old to serve', async () => {
+        await getOrCompute('board', opts, () => 'old');
+        vi.advanceTimersByTime(opts.staleMs + 1);
+
+        expect(await threeAtOnce(failing)).toEqual([failed, failed, failed]);
+        expect(computes).toBe(1);
     });
 });
 

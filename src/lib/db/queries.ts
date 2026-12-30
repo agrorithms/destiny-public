@@ -836,6 +836,84 @@ export function getPlayerRaidCompletionSummary(
  */
 export const CLEAR_TIME = 'p.ended_at - p.period';
 
+export interface FullClearTotalRow {
+    membershipId: string;
+    completions: number;
+    /** When the latest of them ended, unix seconds. */
+    lastClearAt: number;
+}
+
+/**
+ * Every player's Completions of one raid in runs that ended at or after `cutoff`, in no order. A null
+ * `raidKey` means the runs stored with no raid key.
+ */
+export function getFullClearTotals(cutoff: number, raidKey: string | null, filters?: RaidFilters): FullClearTotalRow[] {
+    const { clause: filterClause, params: filterParams } = buildRaidFilterClause(filters);
+
+    // `IS`, not `=`, so a null raid key matches; it uses the same index. CROSS JOIN fixes pgcrs as the
+    // outer table on purpose, as in runLeaderboardRows (leaderboard-cache.ts). A run holds one row per
+    // player, so COUNT(*) counts runs.
+    return getDb().prepare(`
+    SELECT
+      pp.membership_id as membershipId,
+      COUNT(*) as completions,
+      MAX(p.ended_at) as lastClearAt
+    FROM pgcrs p
+    CROSS JOIN pgcr_players pp ON pp.instance_id = p.instance_id
+    WHERE p.raid_key IS ?
+      AND p.ended_at >= ?
+      AND ${COMPLETION}
+      ${filterClause}
+    GROUP BY pp.membership_id
+  `).all(raidKey, cutoff, ...filterParams) as FullClearTotalRow[];
+}
+
+/** One player's latest Completion of a raid, as {@link getFullClearTotals} gives it. */
+export interface LatestClear {
+    membershipId: string;
+    raidKey: string | null;
+    lastClearAt: number;
+}
+
+/**
+ * The names each of `clears` shows, in the same order: the name and membership type stored on that run,
+ * found by raid and end time, under the player's Bungie name where the Tracker has one. `filters` are
+ * the ones the totals were read with, so a run they leave out is never the one found. The lowest rowid
+ * settles two runs that ended in the same second.
+ *
+ * A run can be deleted after the totals were read. Then the player's own row stands in for it, and null
+ * means there is none either.
+ */
+export function getClearIdentities(clears: readonly LatestClear[], filters?: RaidFilters): (PlayerIdentity | null)[] {
+    const { clause: filterClause, params: filterParams } = buildRaidFilterClause(filters);
+    const rows = getDb().prepare(`
+    SELECT
+      clear.key as place,
+      clear.value ->> 'membershipId' as membershipId,
+      COALESCE(pp.membership_type, pl.membership_type) as membershipType,
+      COALESCE(
+        pl.bungie_global_display_name,
+        CASE WHEN pp.instance_id IS NULL THEN pl.display_name ELSE pp.display_name END
+      ) as displayName,
+      pl.bungie_global_display_name as bungieGlobalDisplayName,
+      pl.bungie_global_display_name_code as bungieGlobalDisplayNameCode
+    FROM json_each(?) clear
+    LEFT JOIN pgcrs p ON p.raid_key IS clear.value ->> 'raidKey' AND p.ended_at = clear.value ->> 'lastClearAt'
+    LEFT JOIN pgcr_players pp ON pp.instance_id = p.instance_id
+      AND pp.membership_id = clear.value ->> 'membershipId'
+      AND ${COMPLETION}
+      ${filterClause}
+    LEFT JOIN players pl ON pl.membership_id = clear.value ->> 'membershipId'
+    ORDER BY pp.instance_id IS NULL, p.rowid
+  `).all(JSON.stringify(clears), ...filterParams) as (PlayerIdentity & { place: number })[];
+
+    const identities = clears.map((): PlayerIdentity | null => null);
+    for (const { place, ...identity } of rows) {
+        if (identity.membershipType !== null) identities[place] ??= identity;
+    }
+    return identities;
+}
+
 /** How long a Completion took, NULL for every other row — the shape both aggregates below need. */
 const CLEARED_DURATION = `CASE WHEN ${COMPLETION} THEN ${CLEAR_TIME} END`;
 

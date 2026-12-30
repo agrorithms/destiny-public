@@ -1,29 +1,24 @@
 /**
- * Leaderboard-specific caching layer in front of the (unchanged) slow query.
+ * What the leaderboard route and its warmer answer from: TTL bands, cache keys, the queries behind the
+ * boards, and the response bodies. Both go through `getLeaderboardResponse`, so they share one
+ * single-flight cache (see swr-cache.ts).
  *
- * Owns: env-driven TTL bands, canonical key normalization, the extracted SQL
- * runner, the limit-collapse (cache top-100, slice after), and response
- * envelope construction. Both the route and the warmer go through here so they
- * share one query path and one single-flight cache (see swr-cache.ts).
+ * Every Full Clears board of one window and filter set, whichever raids it is for, is added up from one
+ * cached entry of per-raid totals (full-clear-totals.ts). Fastest Clears (#130) caches one board per
+ * raid instead, because times from different raids are never put together: `runFastestClearRows` is its
+ * query. Both boards' queries use `COMPLETION` and `buildRaidFilterClause`, so they can't drift on who
+ * counts, and `board: 'fastest'` has its own cache keys.
  *
- * The ranking aggregation reads the denormalized `pgcrs.ended_at` (Phase 3); for
- * a single raid the aggregate (`IN (?)`) and per-raid (`= ?`) forms are
- * equivalent, so one runner covers all shapes. `fullClearsOnly` is forced true
- * on the cache path (the only real UI path) so it drops out of the key space.
- *
- * `runLeaderboardRows` is the pure, uncached query (the SWR cache only wraps it
- * inside `getLeaderboardResponse`); it is exported so scripts/db-stats.ts can run
- * the raw leaderboard without the cache layer.
- *
- * The Fastest Clears board (#130) lives here too: `runFastestClearRows` is its
- * per-raid runner, sharing `COMPLETION` and `buildRaidFilterClause` with the count
- * board so the two can't drift on who counts, and `board: 'fastest'` routes a
- * request to its own cache keys.
+ * `runLeaderboardRows` is a whole Full Clears board in one uncached query. No page request runs it: it
+ * is for the maintenance snapshot, scripts/db-stats.ts, and the tests that hold the added-up boards to it.
  */
 import { getDb } from '../db';
 import { CLEAR_TIME, COMPLETION, buildRaidFilterClause, type RaidFilters } from '../db/queries';
 import { getAllRaidDefinitions, getRaidKeysWithDifficulty } from '../bungie/manifest';
 import { envSeconds, envMs } from '../env';
+import { hoursAgo, yieldTick } from '../utils/helpers';
+import { buildFullClearTotals, fullClearEntries } from './full-clear-totals';
+import { competitionRanks, formatDisplayName, type LeaderboardResponseEntry } from './leaderboard-rows';
 import { getOrCompute, hasUsableEntry, type CacheState } from './swr-cache';
 
 type SqlParam = string | number;
@@ -38,14 +33,7 @@ interface LeaderboardDbRow {
     lastClearAt: number;
 }
 
-export interface LeaderboardResponseEntry {
-    membershipId: string;
-    membershipType: number;
-    displayName: string;
-    completions: number;
-    /** Competition rank ("1224"): tied completions share a rank, next rank skips by group size. */
-    rank: number;
-}
+export type { LeaderboardResponseEntry };
 
 export interface IndividualLeaderboard<E = LeaderboardResponseEntry> {
     raidKey: string;
@@ -90,7 +78,10 @@ export interface LeaderboardResult {
     band: CacheBand;
 }
 
-/** Rows cached per canonical key, and so the most a request can ask for: the route refuses more. */
+/**
+ * The most rows a request can ask for: the route refuses more. Fastest Clears caches this many per raid,
+ * and the Full Clears totals look up the names on this many places of their standard boards.
+ */
 export const MAX_LEADERBOARD_ROWS = 100;
 
 /** Windows the warmer keeps hot (band 4: > 48h). */
@@ -134,23 +125,13 @@ export function leaderboardCacheBand(hours: number): CacheBand {
 
 // ── Query runner ─────────────────────────────────────────────────────────────
 
-function formatDisplayName(
-    entry: Pick<LeaderboardDbRow, 'membershipId' | 'displayName' | 'bungieGlobalDisplayName' | 'bungieGlobalDisplayNameCode'>,
-): string {
-    if (entry.bungieGlobalDisplayName && entry.bungieGlobalDisplayNameCode) {
-        return `${entry.bungieGlobalDisplayName}#${String(entry.bungieGlobalDisplayNameCode).padStart(4, '0')}`;
-    }
-    return entry.bungieGlobalDisplayName || entry.displayName || entry.membershipId;
-}
-
 /**
- * Runs the leaderboard aggregation. Empty `raidKeys` = all raids (no filter);
- * a single key yields the same ranking as the per-raid individual query.
- * `fullClearsOnly` is always applied (forced true on every cached + bypass path).
+ * Runs the leaderboard aggregation. Empty `raidKeys` = all raids (no filter).
+ * Only Completions count.
  */
 export function runLeaderboardRows(hours: number, raidKeys: string[], limit: number, filters?: RaidFilters): LeaderboardResponseEntry[] {
     const db = getDb();
-    const cutoff = Math.floor((Date.now() - hours * 60 * 60 * 1000) / 1000);
+    const cutoff = hoursAgo(hours);
 
     // CROSS JOIN, not JOIN: in SQLite it fixes `pgcrs` as the outer table and still lets the
     // planner pick its index. With fresh statistics (ANALYZE) the planner would rather walk
@@ -198,20 +179,14 @@ export function runLeaderboardRows(hours: number, raidKeys: string[], limit: num
     params.push(limit);
 
     const rows = db.prepare(query).all(...params) as LeaderboardDbRow[];
-    let prevCompletions = -1;
-    let prevRank = 0;
-    return rows.map((row, index) => {
-        const rank = row.completions === prevCompletions ? prevRank : index + 1;
-        prevCompletions = row.completions;
-        prevRank = rank;
-        return {
-            membershipId: row.membershipId,
-            membershipType: row.membershipType,
-            displayName: formatDisplayName(row),
-            completions: row.completions,
-            rank,
-        };
-    });
+    const ranks = competitionRanks(rows.map((row) => row.completions));
+    return rows.map((row, index) => ({
+        membershipId: row.membershipId,
+        membershipType: row.membershipType,
+        displayName: formatDisplayName(row),
+        completions: row.completions,
+        rank: ranks[index],
+    }));
 }
 
 interface FastestClearDbRow {
@@ -251,7 +226,7 @@ export interface FastestClearEntry {
  */
 export function runFastestClearRows(hours: number, raidKey: string, limit: number, filters?: RaidFilters): FastestClearEntry[] {
     const db = getDb();
-    const cutoff = Math.floor((Date.now() - hours * 60 * 60 * 1000) / 1000);
+    const cutoff = hoursAgo(hours);
     const { clause: filterClause, params: filterParams } = buildRaidFilterClause(filters);
 
     // The window picks each player's own best run; within one player's equal times, the
@@ -293,47 +268,28 @@ export function runFastestClearRows(hours: number, raidKey: string, limit: numbe
     `;
 
     const rows = db.prepare(query).all(cutoff, raidKey, ...filterParams, limit) as FastestClearDbRow[];
-    let prevClearTime = -1;
-    let prevRank = 0;
-    return rows.map((row, index) => {
-        const rank = row.clearTimeSeconds === prevClearTime ? prevRank : index + 1;
-        prevClearTime = row.clearTimeSeconds;
-        prevRank = rank;
-        return {
-            membershipId: row.membershipId,
-            membershipType: row.membershipType,
-            displayName: formatDisplayName(row),
-            clearTimeSeconds: row.clearTimeSeconds,
-            instanceId: row.instanceId,
-            endedAt: row.endedAt,
-            rank,
-        };
-    });
-}
-
-const yieldTick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-
-/** Computes the 13-board individual payload, yielding between raids so the
- *  synchronous queries don't monopolize the event loop in one burst. */
-async function computeIndividualAll(
-    hours: number,
-    raidKeys: string[],
-    filters?: RaidFilters,
-): Promise<Record<string, IndividualLeaderboard>> {
-    const allRaids = getAllRaidDefinitions();
-    const boards: Record<string, IndividualLeaderboard> = {};
-    for (const raidKey of raidKeys) {
-        boards[raidKey] = {
-            raidKey,
-            raidName: allRaids[raidKey]?.name || raidKey,
-            entries: runLeaderboardRows(hours, [raidKey], MAX_LEADERBOARD_ROWS, filters),
-        };
-        await yieldTick();
-    }
-    return boards;
+    const ranks = competitionRanks(rows.map((row) => row.clearTimeSeconds));
+    return rows.map((row, index) => ({
+        membershipId: row.membershipId,
+        membershipType: row.membershipType,
+        displayName: formatDisplayName(row),
+        clearTimeSeconds: row.clearTimeSeconds,
+        instanceId: row.instanceId,
+        endedAt: row.endedAt,
+        rank: ranks[index],
+    }));
 }
 
 // ── Envelope builders ────────────────────────────────────────────────────────
+
+/** One board per raid, in the order of `raidKeys`. */
+function perRaidBoards<E>(raidKeys: string[], entriesOf: (raidKey: string) => E[]): Record<string, IndividualLeaderboard<E>> {
+    const allRaids = getAllRaidDefinitions();
+    return Object.fromEntries(raidKeys.map((raidKey) => [
+        raidKey,
+        { raidKey, raidName: allRaids[raidKey].name, entries: entriesOf(raidKey) },
+    ]));
+}
 
 function aggregateBody(hours: number, raidKeys: string[], entries: LeaderboardResponseEntry[]): unknown {
     return { mode: 'aggregate', hours, fullClearsOnly: true, raidKeys, entries };
@@ -367,24 +323,7 @@ function emptyBody(request: LeaderboardRequest): unknown {
     return aggregateBody(request.hours, [], []);
 }
 
-function sliceBoards(
-    boards: Record<string, IndividualLeaderboard>,
-    limit: number,
-): Record<string, IndividualLeaderboard> {
-    const out: Record<string, IndividualLeaderboard> = {};
-    for (const [raidKey, board] of Object.entries(boards)) {
-        out[raidKey] = { ...board, entries: board.entries.slice(0, limit) };
-    }
-    return out;
-}
-
 // ── Key normalization + entry point ──────────────────────────────────────────
-
-function isFullSet(sortedKeys: string[], allKeys: string[]): boolean {
-    if (sortedKeys.length !== allKeys.length) return false;
-    const all = new Set(allKeys);
-    return sortedKeys.every((k) => all.has(k));
-}
 
 export function filterKeySuffix(filters?: RaidFilters): string {
     if (!filters?.difficulty && filters?.exactPlayers == null && filters?.maxPlayers == null) return '';
@@ -396,13 +335,11 @@ export function filterKeySuffix(filters?: RaidFilters): string {
 }
 
 /**
- * Resolve a request to a response body + cache state. Every Fastest Clears selection is
- * put together from cached single-raid boards. For Full Clears, the canonical shapes
- * (aggregate-all, individual-all, single-raid) are memoized via the SWR cache, and
- * arbitrary multi-raid subsets bypass it and compute fresh.
+ * Resolve a request to a response body + cache state. Every selection is put together from cached
+ * entries: Full Clears from its window's totals, Fastest Clears from single-raid boards. `bypass` is
+ * only for a selection in which no raid has a version at the chosen Difficulty.
  */
 export async function getLeaderboardResponse(request: LeaderboardRequest): Promise<LeaderboardResult> {
-    const allRaids = getAllRaidDefinitions();
     const band = leaderboardCacheBand(request.hours);
 
     // Under a Difficulty, a raid with no version at it has no board at all (#41, decision 6),
@@ -410,69 +347,33 @@ export async function getLeaderboardResponse(request: LeaderboardRequest): Promi
     // keeps its empty board: the two are different answers.
     const allKeys = request.filters?.difficulty
         ? getRaidKeysWithDifficulty(request.filters.difficulty)
-        : Object.keys(allRaids);
+        : Object.keys(getAllRaidDefinitions());
     const raidKeys = request.raidKeys.filter((key) => allKeys.includes(key));
     if (request.raidKeys.length > 0 && raidKeys.length === 0) {
         // Every selected raid lacks the version, which an empty selection would read as "all".
         return { body: emptyBody(request), state: 'bypass', band };
     }
-    const req = { ...request, raidKeys };
+    // Under a Difficulty, "all" is every raid with a version at it. The route names each raid once.
+    const isAll = raidKeys.length === 0 || raidKeys.length === allKeys.length;
+    const selected = isAll ? allKeys : raidKeys;
 
-    const sortedSelected = [...req.raidKeys].sort();
-    const isAll = sortedSelected.length === 0 || isFullSet(sortedSelected, allKeys);
-    const fSuffix = filterKeySuffix(req.filters);
-
-    if (req.board === 'fastest') {
-        return getFastestResponse(req, isAll ? allKeys : req.raidKeys, band);
+    if (request.board === 'fastest') {
+        return getFastestResponse(request, selected, band);
     }
 
-    // Single raid — ranking is mode-agnostic; cache once, wrap per request mode.
-    if (!isAll && sortedSelected.length === 1) {
-        const raidKey = sortedSelected[0];
-        const key = `single|${req.hours}|${raidKey}|fc1${fSuffix}`;
-        const { value, state } = await getOrCompute(key, band, () =>
-            runLeaderboardRows(req.hours, [raidKey], MAX_LEADERBOARD_ROWS, req.filters),
-        );
-        const entries = value.slice(0, req.limit);
-        const body = req.mode === 'individual'
-            ? individualBody(req.hours, [raidKey], {
-                [raidKey]: { raidKey, raidName: allRaids[raidKey]?.name || raidKey, entries },
-            })
-            : aggregateBody(req.hours, [raidKey], entries);
-        return { body, state, band };
+    const { hours, limit, filters } = request;
+    const { value: totals, state } = await getOrCompute(`totals|${hours}${filterKeySuffix(filters)}`, band, () =>
+        buildFullClearTotals(hours, allKeys, MAX_LEADERBOARD_ROWS, filters),
+    );
+
+    if (request.mode === 'individual') {
+        const boards = perRaidBoards(selected, (raidKey) => fullClearEntries(totals, [raidKey], limit));
+        return { body: individualBody(hours, selected, boards), state, band };
     }
 
-    // All raids — distinct computations per mode (cannot derive one from the other).
-    if (isAll) {
-        if (req.mode === 'individual') {
-            const key = `individual|${req.hours}||fc1${fSuffix}`;
-            const { value, state } = await getOrCompute(key, band, () =>
-                computeIndividualAll(req.hours, allKeys, req.filters),
-            );
-            return { body: individualBody(req.hours, allKeys, sliceBoards(value, req.limit)), state, band };
-        }
-        const key = `aggregate|${req.hours}||fc1${fSuffix}`;
-        const { value, state } = await getOrCompute(key, band, () =>
-            runLeaderboardRows(req.hours, [], MAX_LEADERBOARD_ROWS, req.filters),
-        );
-        return { body: aggregateBody(req.hours, allKeys, value.slice(0, req.limit)), state, band };
-    }
-
-    // Bypass — arbitrary subset (2..12 raids). Compute fresh at the requested limit.
-    if (req.mode === 'individual') {
-        const boards: Record<string, IndividualLeaderboard> = {};
-        for (const raidKey of req.raidKeys) {
-            boards[raidKey] = {
-                raidKey,
-                raidName: allRaids[raidKey]?.name || raidKey,
-                entries: runLeaderboardRows(req.hours, [raidKey], req.limit, req.filters),
-            };
-        }
-        return { body: individualBody(req.hours, req.raidKeys, boards), state: 'bypass', band };
-    }
-
-    const entries = runLeaderboardRows(req.hours, req.raidKeys, req.limit, req.filters);
-    return { body: aggregateBody(req.hours, req.raidKeys, entries), state: 'bypass', band };
+    // Everything the totals hold: all raids together also counts the runs stored with no raid key.
+    const entries = fullClearEntries(totals, isAll ? [...totals.raids.keys()] : selected, limit);
+    return { body: aggregateBody(hours, selected, entries), state, band };
 }
 
 /**
@@ -501,7 +402,6 @@ async function getFastestResponse(
     raidKeys: string[],
     band: CacheBand,
 ): Promise<LeaderboardResult> {
-    const allRaids = getAllRaidDefinitions();
     const fSuffix = filterKeySuffix(req.filters);
     const results = new Map<string, { value: FastestClearEntry[]; state: CacheState }>();
     const keyFor = (raidKey: string) => `fastest-single|${req.hours}|${raidKey}${fSuffix}`;
@@ -523,11 +423,7 @@ async function getFastestResponse(
     }
 
     // Filled in the selection's order, whichever were read first: it is the order the page shows.
-    const boards: Record<string, IndividualLeaderboard<FastestClearEntry>> = {};
-    for (const raidKey of raidKeys) {
-        const entries = results.get(raidKey)!.value.slice(0, req.limit);
-        boards[raidKey] = { raidKey, raidName: allRaids[raidKey].name, entries };
-    }
+    const boards = perRaidBoards(raidKeys, (raidKey) => results.get(raidKey)!.value.slice(0, req.limit));
     const state = combinedState([...results.values()].map((result) => result.state));
     return { body: fastestBody(req.hours, raidKeys, boards), state, band };
 }

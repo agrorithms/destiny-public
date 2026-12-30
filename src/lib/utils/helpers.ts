@@ -5,6 +5,11 @@ export function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Lets whatever else is waiting on the event loop run. */
+export function yieldTick(): Promise<void> {
+    return new Promise((resolve) => setImmediate(resolve));
+}
+
 /**
  * Convert an ISO date string to a Unix timestamp (seconds)
  */

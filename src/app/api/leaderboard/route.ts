@@ -31,8 +31,7 @@ export async function GET(request: NextRequest) {
     const board = parseLeaderboardBoard({
         [LEADERBOARD_BOARD_PARAM]: searchParams.get(LEADERBOARD_BOARD_PARAM) ?? undefined,
     });
-    // fullClearsOnly is forced true on the cache path (the only real UI path);
-    // it is folded into the cache key as a constant rather than read here.
+    // `fullClearsOnly` is not read: every board counts Full Clears only.
 
     const difficultyParam = searchParams.get('difficulty');
     const exactPlayers = numberParam(searchParams, 'exactPlayers', undefined);

@@ -143,6 +143,7 @@ never share one.
 
 ```
 tests/
+├── cache/               the leaderboard warmer, against the test db with its timers faked
 ├── crawler/             the active-session poll and loop, the crawl loop, what a private player logs, the
 │                        Downtime Cleanup, and which Bungie answers end a Maintenance Pause, against the
 │                        test db with fetch stubbed

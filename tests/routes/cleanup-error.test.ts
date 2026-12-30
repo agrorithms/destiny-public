@@ -58,6 +58,15 @@ describe.each(ROUTES)('%s', (_path, get) => {
     });
 });
 
+// The case above is answered from memory, which the open-database one filled. A window nobody has
+// asked for yet is answered from the snapshot.
+it('/api/leaderboard drawn from its snapshot leaves it out', async () => {
+    const request = new NextRequest('http://localhost/api/leaderboard?hours=168');
+    const text = await withDbQuiesced(async () => (await leaderboard(request)).text());
+    expect(JSON.parse(text)).toMatchObject({ maintenance: true, requestedHours: 168 });
+    expectNoError(text);
+});
+
 it.each(['status', 'admin-stats', 'leaderboard'])('the %s snapshot leaves it out', (name) => {
     expectNoError(fs.readFileSync(getSnapshotPath(name), 'utf8'));
 });

@@ -34,10 +34,10 @@ export function readAdminStats(): AdminStats {
         if (!isDatabaseMaintenanceError(error)) throw error;
 
         const snapshot = readAdminStatsSnapshot();
-        return {
-            stats: snapshot && fromSnapshot(snapshot.data),
-            snapshotGeneratedAt: snapshot && snapshot.snapshotGeneratedAt,
-            maintenance: readMaintenanceState(),
-        };
+        const maintenance = readMaintenanceState();
+        // A file can parse and still hold no figures, which is as good as no snapshot.
+        if (!snapshot?.data) return { stats: null, snapshotGeneratedAt: null, maintenance };
+
+        return { stats: fromSnapshot(snapshot.data), snapshotGeneratedAt: snapshot.snapshotGeneratedAt, maintenance };
     }
 }

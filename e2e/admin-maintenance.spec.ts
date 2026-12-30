@@ -1,6 +1,8 @@
+import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { recordBungieMaintenancePause } from '../src/lib/bungie/maintenance';
-import { updateMaintenanceState } from '../src/lib/maintenance/state';
+import { generateMaintenanceSnapshots } from '../src/lib/maintenance/snapshots';
+import { getSnapshotDir, updateMaintenanceState } from '../src/lib/maintenance/state';
 import { resetMaintenanceState } from '../tests/helpers/bungie-maintenance';
 import { clearCrawlerSignals, setCrawlerSignal } from '../tests/helpers/crawler-state';
 import { withDbQuiesced } from '../tests/helpers/db-quiesce';
@@ -27,6 +29,7 @@ test.use({
 // Every later spec reads the same state file and the same Tracker.
 test.afterEach(() => {
     resetMaintenanceState();
+    fs.rmSync(getSnapshotDir(), { recursive: true, force: true });
     clearCrawlerSignals('heartbeat', 'session_heartbeat');
 });
 
@@ -62,7 +65,7 @@ test('during a Maintenance Pause the card says until when, and an old session He
 });
 
 test('a failed cleanup shows its error, whole at phone width', async ({ page }) => {
-    const error = `unable to open database file /srv/${'long-folder-name-without-a-break'.repeat(4)}/raid-tracker.db`;
+    const error = `unable to open database file /srv/${'longfoldernamewithoutabreak'.repeat(4)}/raid-tracker.db`;
     updateMaintenanceState((state) => ({ ...state, cleanupStatus: 'failed', cleanupError: error }));
 
     const card = await openAdminPage(page);
@@ -78,6 +81,19 @@ test('the card is there while the database is closed and no snapshot was taken',
         const card = await openAdminPage(page);
         await expect(card).toContainText('Downtime Cleanup: running');
         await expect(page.getByText('Live admin stats are temporarily unavailable.')).toBeVisible();
+        await expectNoOverflow(page);
+    });
+});
+
+test('with the database closed the page says when its figures are from, in UTC', async ({ page }) => {
+    generateMaintenanceSnapshots();
+    updateMaintenanceState((state) => ({ ...state, cleanupStatus: 'running' }));
+
+    await withDbQuiesced(async () => {
+        const card = await openAdminPage(page);
+        await expect(page.getByText(new RegExp(`Showing the last known admin stats snapshot from ${UTC_TIME.source}\\.$`))).toBeVisible();
+        await expect(page.getByText(/^PGCRs: /)).toBeVisible();
+        await expect(card).toContainText('Downtime Cleanup: running');
         await expectNoOverflow(page);
     });
 });

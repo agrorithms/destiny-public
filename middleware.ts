@@ -26,6 +26,7 @@ const UNLIMITED_API_PATHS: ReadonlySet<string> = new Set([
 /** Failed logins to the admin page. Once an address is over the limit, the page refuses it whatever it sends. */
 const ADMIN_LOGIN_FAILURES: RateLimitRule = { bucket: 'admin-login-failures', limit: 10, windowMs: 15 * 60_000 };
 
+/** Kept per web worker: with two of them, an address can get up to twice each limit. */
 const rateLimitStore = new Map<string, RateLimitEntry>();
 let lastPruneAt = 0;
 
@@ -54,23 +55,22 @@ function refuseAdminStats(request: NextRequest): NextResponse | null {
     }
 
     const now = Date.now();
-    pruneExpiredBuckets(now);
-
     const failures = getBucket(ADMIN_LOGIN_FAILURES, getClientIp(request), now);
     if (isOverLimit(failures)) return rateLimitResponse(failures, now);
 
     const auth = request.headers.get('authorization');
-    const refusal = refuseLogin(auth, expectedPassword);
+    if (isCorrectLogin(auth, expectedPassword)) return null;
+
     // A request that sent no login isn't a failure: every browser's first visit is like that.
-    if (refusal && auth !== null) countRequest(failures);
-    return refusal;
+    if (auth !== null) countRequest(failures);
+    return unauthorizedResponse();
 }
 
-function refuseLogin(auth: string | null, expectedPassword: string): NextResponse | null {
+function isCorrectLogin(auth: string | null, expectedPassword: string): boolean {
     const expectedUsername = process.env.ADMIN_STATS_USERNAME || 'admin';
 
     if (!auth || !auth.startsWith('Basic ')) {
-        return unauthorizedResponse();
+        return false;
     }
 
     const encoded = auth.slice(6);
@@ -78,22 +78,18 @@ function refuseLogin(auth: string | null, expectedPassword: string): NextRespons
     try {
         decoded = atob(encoded);
     } catch {
-        return unauthorizedResponse();
+        return false;
     }
 
     const separatorIndex = decoded.indexOf(':');
     if (separatorIndex === -1) {
-        return unauthorizedResponse();
+        return false;
     }
 
     const username = decoded.slice(0, separatorIndex);
     const password = decoded.slice(separatorIndex + 1);
 
-    if (username !== expectedUsername || password !== expectedPassword) {
-        return unauthorizedResponse();
-    }
-
-    return null;
+    return username === expectedUsername && password === expectedPassword;
 }
 
 function getClientIp(request: NextRequest): string {
@@ -128,6 +124,8 @@ interface Bucket {
 }
 
 function getBucket(rule: RateLimitRule, ip: string, now: number): Bucket {
+    pruneExpiredBuckets(now);
+
     const key = `${rule.bucket}:${ip}`;
     const existing = rateLimitStore.get(key);
     const entry = existing && existing.resetAt > now
@@ -166,8 +164,6 @@ function applyRateLimit(request: NextRequest, rules: RateLimitRule[]): NextRespo
     if (rules.length === 0) return null;
 
     const now = Date.now();
-    pruneExpiredBuckets(now);
-
     const ip = getClientIp(request);
     const buckets = rules.map((rule) => getBucket(rule, ip, now));
 

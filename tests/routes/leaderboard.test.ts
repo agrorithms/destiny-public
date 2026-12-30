@@ -750,6 +750,9 @@ describe('Full Clears boards share one set of totals', () => {
                 }
             });
 
+            // A failed refresh isn't tried again for 20 s (CACHE_NEGATIVE_MS), open or not.
+            vi.advanceTimersByTime(20_000);
+            expect(xCache(await respond({}))).toBe('STALE-ERROR');
             await backgroundWorkDone();
             const refreshed = await respond({});
             expect(xCache(refreshed)).toBe('HIT');

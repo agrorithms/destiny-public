@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { turn } from '../../../tests/helpers/event-loop';
-import { __resetSwrCacheForTests, getOrCompute } from './swr-cache';
+import { __resetSwrCacheForTests, getOrCompute, type SwrOptions } from './swr-cache';
 
 beforeEach(() => { __resetSwrCacheForTests(); });
 
@@ -31,6 +31,100 @@ describe('a background refresh that fails', () => {
 async function turns(count: number): Promise<void> {
     for (let i = 0; i < count; i++) await turn();
 }
+
+// A failing refresh can be slow, and it blocks the process while it runs. So after a failure an
+// entry is left alone for negativeMs, rather than tried again by every read.
+describe('the wait after a failure', () => {
+    const NEGATIVE_MS = 20_000;
+    const opts = { freshMs: 1_000, staleMs: 600_000, negativeMs: NEGATIVE_MS };
+    let computes: number;
+
+    beforeEach(() => {
+        computes = 0;
+        vi.useFakeTimers({ toFake: ['Date'] });
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    const failing = () => { computes += 1; throw new Error('the database is closed'); };
+    const working = () => { computes += 1; return 'new'; };
+
+    /** One read, then time for any refresh it queued to run. */
+    async function read(compute: () => string, options: SwrOptions = opts) {
+        const answer = await getOrCompute('board', options, compute);
+        await turns(4);
+        return answer;
+    }
+
+    /** Leaves 'old' stale, with one refresh that has just failed. */
+    async function failOneRefresh(options: SwrOptions = opts) {
+        await getOrCompute('board', options, () => 'old');
+        vi.advanceTimersByTime(5_000);
+        expect(await read(failing, options)).toEqual({ value: 'old', state: 'stale' });
+        expect(computes).toBe(1);
+    }
+
+    const oldValue = { value: 'old', state: 'stale-error' };
+
+    it('serves the old value and runs nothing until it is over, then refreshes once', async () => {
+        await failOneRefresh();
+
+        expect(await read(working)).toEqual(oldValue);
+        vi.advanceTimersByTime(NEGATIVE_MS - 1);
+        expect(await read(working)).toEqual(oldValue);
+        expect(computes).toBe(1);
+
+        vi.advanceTimersByTime(1);
+        const together = await Promise.all([1, 2, 3].map(() => getOrCompute('board', opts, working)));
+        expect(together).toEqual([oldValue, oldValue, oldValue]);
+        await turns(4);
+        expect(computes).toBe(2);
+        expect(await read(working)).toEqual({ value: 'new', state: 'hit' });
+    });
+
+    it('starts again from the second failure when the next refresh fails too', async () => {
+        await failOneRefresh();
+        vi.advanceTimersByTime(NEGATIVE_MS + 7_000);
+        expect(await read(failing)).toEqual(oldValue);
+        expect(computes).toBe(2);
+
+        vi.advanceTimersByTime(NEGATIVE_MS - 1);
+        expect(await read(working)).toEqual(oldValue);
+        expect(computes).toBe(2);
+
+        vi.advanceTimersByTime(1);
+        expect(await read(working)).toEqual(oldValue);
+        expect(computes).toBe(3);
+    });
+
+    it('holds off a read with nothing cached for just as long', async () => {
+        await expect(read(failing)).rejects.toThrow('the database is closed');
+        vi.advanceTimersByTime(NEGATIVE_MS - 1);
+        await expect(read(working)).rejects.toThrow('the database is closed');
+        expect(computes).toBe(1);
+
+        vi.advanceTimersByTime(1);
+        expect(await read(working)).toEqual({ value: 'new', state: 'miss' });
+    });
+
+    // The clock doesn't move after the failure here: "no wait" includes that same millisecond.
+    describe.each([
+        ['0', { ...opts, negativeMs: 0 }],
+        ['unset', { freshMs: opts.freshMs, staleMs: opts.staleMs }],
+    ])('with negativeMs %s, there is none', (_label, options: SwrOptions) => {
+        it('for a stale entry: the next read queues a refresh', async () => {
+            await failOneRefresh(options);
+
+            expect(await read(working, options)).toEqual(oldValue);
+            expect(await read(working, options)).toEqual({ value: 'new', state: 'hit' });
+        });
+
+        it('with nothing cached: the next read computes', async () => {
+            await expect(read(failing, options)).rejects.toThrow('the database is closed');
+
+            expect(await read(working, options)).toEqual({ value: 'new', state: 'miss' });
+        });
+    });
+});
 
 // Many entries can go stale together: a leaderboard of every raid reads one entry per raid.
 describe('background refreshes of several stale entries', () => {

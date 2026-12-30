@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { __resetSwrCacheForTests } from '../../src/lib/cache/swr-cache';
+import { DatabaseMaintenanceError } from '../../src/lib/db';
 import { RAID_STATS_MISS_PAUSE_MS, readRaidStatsFrame, readRaidStatsScope } from '../../src/lib/cache/raid-stats-cache';
 import { resetTestDb } from '../helpers/db';
+import { withDbQuiesced } from '../helpers/db-quiesce';
 import { seedRun } from '../helpers/seed';
 import { VOG_MASTER } from '../helpers/pgcr-builder';
 
@@ -132,6 +134,57 @@ describe('the cache lifetime', () => {
         vi.setSystemTime(Date.now() + 21_000);
         expect((await readRaidStatsFrame(24)).state).toBe('miss');
         expect((await readRaidStatsScope(24, 'fullClear')).state).toBe('miss');
+    });
+});
+
+// CACHE_NEGATIVE_MS (default 20 s), the leaderboard's setting too. The Raid Activity chart reads with
+// the same options, so it has no test of its own. Only Date is faked, so the pause is real.
+describe('the wait after a query that failed', () => {
+    const WAIT_MS = 20_000;
+    const STALE_MS = 301_000;
+    /** Long enough for a refresh to take its pause and run. */
+    const refreshDone = () => new Promise((resolve) => setTimeout(resolve, RAID_STATS_MISS_PAUSE_MS + 100));
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+    });
+
+    const readFullClears = async () => {
+        const { value, state } = await readRaidStatsScope(24, 'fullClear');
+        return { sampleSize: value?.get(RAID)?.sampleSize, state };
+    };
+
+    it('with nothing cached, it is not run again until the wait is over, even with the database open', async () => {
+        seedFullClear('1');
+        await withDbQuiesced(() => expect(readFullClears()).rejects.toThrow(DatabaseMaintenanceError));
+
+        vi.advanceTimersByTime(WAIT_MS - 1);
+        await expect(readFullClears()).rejects.toThrow(DatabaseMaintenanceError);
+
+        vi.advanceTimersByTime(1);
+        expect(await readFullClears()).toEqual({ sampleSize: 1, state: 'miss' });
+    });
+
+    it('a stale entry keeps its old value until the wait is over, even with the database open', async () => {
+        seedFullClear('1');
+        await readFullClears();
+        seedFullClear('2');
+        vi.advanceTimersByTime(STALE_MS);
+        await withDbQuiesced(async () => {
+            expect(await readFullClears()).toEqual({ sampleSize: 1, state: 'stale' });
+            await refreshDone();
+        });
+
+        vi.advanceTimersByTime(WAIT_MS - 1);
+        for (let i = 0; i < 2; i++) {
+            expect(await readFullClears()).toEqual({ sampleSize: 1, state: 'stale-error' });
+            await refreshDone();
+        }
+
+        vi.advanceTimersByTime(1);
+        expect(await readFullClears()).toEqual({ sampleSize: 1, state: 'stale-error' });
+        await refreshDone();
+        expect(await readFullClears()).toEqual({ sampleSize: 2, state: 'hit' });
     });
 });
 

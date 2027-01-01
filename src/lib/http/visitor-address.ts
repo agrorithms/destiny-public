@@ -12,9 +12,14 @@ export function visitorAddress(address: string): string {
     const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(ipv6);
     if (mapped) return dottedIpv4(mapped[1], mapped[2]);
 
-    const [start, end] = ipv6.split('::').map((part) => part.split(':').filter(Boolean));
-    const zeros = end ? Array<string>(8 - start.length - end.length).fill('0') : [];
-    return `${[...start, ...zeros, ...(end ?? [])].slice(0, 4).join(':')}::/64`;
+    // `::` stands for as many zero groups as are missing from the eight.
+    const zeros = '0:'.repeat(8 - groupsIn(ipv6).length);
+    return `${groupsIn(ipv6.replace('::', `:${zeros}`)).slice(0, 4).join(':')}::/64`;
+}
+
+/** The groups written out in an IPv6 address, without the gap that `::` leaves. */
+function groupsIn(ipv6: string): string[] {
+    return ipv6.split(':').filter(Boolean);
 }
 
 /** The one standard spelling of an IPv6 address, or null for anything else. Uses URL because middleware has no node:net. */

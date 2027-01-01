@@ -7,8 +7,8 @@ import { expect, test } from './support/test-fixtures';
  * it. Only a running server shows that the build applies one to the other.
  *
  * Every request goes through APIRequestContext. The server keeps its counts between tests, so each
- * test sends an address of its own, and the one that spends an allowance takes a new address on
- * each retry.
+ * test sends an address of its own, and one that spends an allowance takes a new address (a new
+ * /64, for IPv6) on each retry.
  */
 
 test('the raid stats and session history API routes are gone', async ({ request }) => {
@@ -45,4 +45,21 @@ test('an API path with no rule of its own answers 60 requests a minute from one 
     const refused = await request.get('/api/not-listed', { headers });
     expect(refused.status()).toBe(429);
     expect(await refused.json()).toEqual({ error: 'Too many requests. Please try again shortly.' });
+});
+
+// The middleware has a runtime of its own in the built app, so this also shows that it can read an IPv6 address there.
+test('an IPv6 connection has one allowance, whichever of its addresses a request comes from', async ({ request }, testInfo) => {
+    const group = testInfo.retry + 1;
+    const ask = async (address: string) =>
+        (await request.get('/api/not-listed', { headers: { 'x-forwarded-for': address } })).status();
+
+    const statuses: number[] = [];
+    for (let i = 0; i < 30; i++) {
+        statuses.push(await ask(`2001:db8:0:${group}::1`));
+        statuses.push(await ask(`2001:0DB8:0000:000${group}:A::2`));
+    }
+    expect(statuses.filter((status) => status !== 404)).toEqual([]);
+
+    expect(await ask(`2001:db8:0:${group}::3`)).toBe(429);
+    expect(await ask(`2001:db8:1:${group}::1`)).toBe(404);
 });

@@ -57,7 +57,7 @@ Caveats:
 
 - Tile view itself has had no per-fireteam coverage since #157 (#153).
 - One server-side spec, with no browser page, drives the client-write guard on `profile-viewed`, the middleware's per-address limit on it, and the retired write paths' (including `queue-crawl`) 404/405 over HTTP.
-- Another server-side spec, `e2e/api-default-limit.spec.ts`, drives the default rate limit on an API path with no rule of its own, and the 404 of the removed analytics, discovery and stats routes, over HTTP.
+- Another server-side spec, `e2e/api-default-limit.spec.ts`, drives the default rate limit on an API path with no rule of its own, for an IPv4 address and for an IPv6 connection counted as one visitor, and the 404 of the removed analytics, discovery and stats routes, over HTTP.
 
 Outside those, browser behaviour is unverified. Say so plainly rather than implying the
 server-side checks covered it.
@@ -3606,3 +3606,19 @@ the server's timezone, and the error without `wrap-anywhere`, which ran 482px pa
 ### What is still NOT covered
 
 - The Crawler and Scanner dots, which have rules of their own and can still be red during a pause.
+
+## 2027-01-01 — #9054 an IPv6 connection counts as one visitor
+
+One more spec in `e2e/api-default-limit.spec.ts`, over HTTP with no browser page. Two addresses in one IPv6 /64,
+one of them in upper case with leading zeros, make 60 requests between them; a third address in that /64 then gets
+the middleware's 429, and an address in another /64 is answered. Each retry uses a new /64. It runs on the built app
+because the middleware has a runtime of its own there.
+
+How each way of writing an address is counted is `src/lib/http/visitor-address.test.ts`'s. Which addresses share an
+allowance, and that failed admin logins are counted the same way, are `tests/middleware.test.ts`'s.
+
+**Red run.** On a build without the change, the third address got 404.
+
+### What is still NOT covered
+
+- Failed admin logins from an IPv6 address, over HTTP: `tests/middleware.test.ts` covers them.

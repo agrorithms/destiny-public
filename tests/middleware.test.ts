@@ -5,8 +5,8 @@ import { config, middleware } from '../middleware';
 
 /**
  * The middleware's rate limits and the admin page's login, through the middleware itself. Its
- * counts last as long as the module and are kept per address, so every test sends from an address
- * of its own.
+ * counts last as long as the module and are kept per visitor, so every test sends from an address
+ * of its own. An IPv6 test needs a /64 of its own: the whole of one counts as one visitor.
  */
 
 let lastAddress = 0;
@@ -144,6 +144,14 @@ describe("the admin page's login", () => {
             expect(status(address, '/admin/stats', right)).toBe(429);
         });
 
+        it('adds up the ones from every address in one /64', () => {
+            expect(visits(5, '2001:db8:0:10::1', wrong)).toEqual(all(5, 401));
+            expect(visits(5, '2001:db8:0:10::2', wrong)).toEqual(all(5, 401));
+
+            expect(status('2001:db8:0:10::3', '/admin/stats', right)).toBe(429);
+            expect(status('2001:db8:0:11::1', '/admin/stats', right)).toBe(200);
+        });
+
         it('does not count a correct login', () => {
             expect(visits(11, newAddress(), right)).toEqual(all(11, 200));
         });
@@ -225,6 +233,33 @@ describe('the default allowance, for an API route with no rule of its own', () =
     });
 });
 
+// src/lib/http/visitor-address.test.ts has every way of writing an address.
+describe('who shares an allowance', () => {
+    const path = '/api/not-listed';
+
+    it.each([
+        ['two addresses in one /64', ['2001:db8:0:1::1', '2001:db8:0:1:ffff::2'], '2001:db8:0:2::1'],
+        ['two spellings of one IPv6 address', ['2001:db8:0:3::a', '2001:0DB8:0000:0003:0:0:0:000A'], '2001:db8:0:4::a'],
+        ['an IPv4 address and both ways to write it as IPv6', ['203.0.113.7', '::ffff:203.0.113.7', '::ffff:cb00:7107'], '::ffff:203.0.113.8'],
+    ])('%s do, and another visitor does not', (_who, addresses, another) => {
+        for (const address of addresses) expect(refused(60 / addresses.length, address, path)).toBe(0);
+
+        for (const address of addresses) expect(status(address, path)).toBe(429);
+        expect(status(another, path)).toBe(200);
+    });
+
+    it.each([
+        ['two IPv4 addresses', ['203.0.113.20', '203.0.113.21']],
+        ['an IPv6 address and text that only starts like it', ['2001:db8:0:5::1', '2001:db8:0:5::1]/x', '2001:db8:0:5::1%eth0']],
+        ['two values that are not addresses', ['fe80::1%eth0', 'fe80::1%eth1']],
+    ])('%s do not', (_who, addresses) => {
+        for (const address of addresses) {
+            expect(refused(60, address, path)).toBe(0);
+            expect(status(address, path)).toBe(429);
+        }
+    });
+});
+
 describe('the routes with no limit', () => {
     it.each(['/api/live-stats', '/api/recent-finishes', '/api/raids'])('%s answers a 61st request in a minute', (path) => {
         expect(refused(61, newAddress(), path)).toBe(0);
@@ -240,8 +275,6 @@ describe('the routes with no limit', () => {
 describe('the routes with a rule of their own', () => {
     it.each([
         ['/api/players/3/1', 60],
-        ['/api/players/3/1?part=active&verify=1', 45],
-        ['/api/players/3/1?refresh=1', 10],
         ['/api/leaderboard', 60],
         ['/api/active-sessions', 60],
         ['/api/status', 120],
@@ -255,15 +288,10 @@ describe('the routes with a rule of their own', () => {
         expect(status(address, path)).toBe(200);
     });
 
-    it('a player refresh also stops at 100 an hour', () => {
+    it('every read of a player spends the same allowance, whatever its query says', () => {
         const address = newAddress();
-        for (let minute = 0; minute < 10; minute++) {
-            expect(refused(10, address, '/api/players/3/1?refresh=1')).toBe(0);
-            vi.advanceTimersByTime(60_000);
-        }
-        expect(status(address, '/api/players/3/1?refresh=1')).toBe(429);
-
-        vi.advanceTimersByTime(50 * 60_000);
-        expect(status(address, '/api/players/3/1?refresh=1')).toBe(200);
+        const reads = ['/api/players/3/1', '/api/players/3/1?refresh=1', '/api/players/3/1?part=active&verify=1'];
+        for (const path of reads) expect(refused(20, address, path)).toBe(0);
+        for (const path of reads) expect(status(address, path)).toBe(429);
     });
 });

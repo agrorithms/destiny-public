@@ -22,7 +22,8 @@ export const E2E_BASE_URL = `http://localhost:${E2E_PORT}`;
  *
  * The server counts wrong logins per address for the whole run, and ten close the page to that
  * address. Send one only from an address no other test uses, never the default one, which most
- * specs and visual:check share.
+ * specs and visual:check share. An IPv6 address needs a /64 no other test uses: the server counts
+ * all of a /64 as one address.
  */
 export const E2E_ADMIN_USERNAME = 'e2e-admin';
 export const E2E_ADMIN_PASSWORD = 'e2e-admin-password-not-a-real-credential';

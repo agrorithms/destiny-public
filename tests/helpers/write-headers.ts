@@ -24,6 +24,7 @@ export interface WriteHeaderOptions {
      * cf-connecting-ip, then the first x-forwarded-for entry, so this one header
      * isolates a test case from every address-keyed rate limiter in the stack.
      * Give each case its own value: the limiters are per-process singletons in the server that no database reset can reach.
+     * For IPv6 that means a /64 of its own, because all of a /64 counts as one address.
      */
     ip: string;
     /** Sends no page-token header at all. Otherwise a freshly minted valid one

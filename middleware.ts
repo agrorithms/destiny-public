@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { archiveCacheControl } from '@/lib/http/cache';
+import { visitorAddress } from '@/lib/http/visitor-address';
 
 interface RateLimitEntry {
     count: number;
@@ -23,7 +24,7 @@ const UNLIMITED_API_PATHS: ReadonlySet<string> = new Set([
     '/api/raids',
 ]);
 
-/** Failed logins to the admin page. Once an address is over the limit, the page refuses it whatever it sends. */
+/** Failed logins to the admin page. Once a visitor is over the limit, the page refuses it whatever it sends. */
 const ADMIN_LOGIN_FAILURES: RateLimitRule = { bucket: 'admin-login-failures', limit: 10, windowMs: 15 * 60_000 };
 
 /** Counts are kept per web worker. */
@@ -116,7 +117,7 @@ function pruneExpiredBuckets(now: number) {
     lastPruneAt = now;
 }
 
-/** One address's count under one rule. A new one is stored only once something is counted. */
+/** One visitor's count under one rule. A new one is stored only once something is counted. */
 interface Bucket {
     key: string;
     rule: RateLimitRule;
@@ -126,7 +127,7 @@ interface Bucket {
 function getBucket(rule: RateLimitRule, ip: string, now: number): Bucket {
     pruneExpiredBuckets(now);
 
-    const key = `${rule.bucket}:${ip}`;
+    const key = `${rule.bucket}:${visitorAddress(ip)}`;
     const existing = rateLimitStore.get(key);
     const entry = existing && existing.resetAt > now
         ? existing
@@ -160,18 +161,15 @@ function rateLimitResponse({ rule, entry }: Bucket, now: number) {
     );
 }
 
-function applyRateLimit(request: NextRequest, rules: RateLimitRule[]): NextResponse | null {
-    if (rules.length === 0) return null;
+function applyRateLimit(request: NextRequest): NextResponse | null {
+    const rule = getRateLimitRule(request.nextUrl.pathname);
+    if (!rule) return null;
 
     const now = Date.now();
-    const ip = getClientIp(request);
-    const buckets = rules.map((rule) => getBucket(rule, ip, now));
+    const bucket = getBucket(rule, getClientIp(request), now);
+    if (isOverLimit(bucket)) return rateLimitResponse(bucket, now);
 
-    const spent = buckets.find(isOverLimit);
-    if (spent) return rateLimitResponse(spent, now);
-
-    buckets.forEach(countRequest);
-
+    countRequest(bucket);
     return null;
 }
 
@@ -179,56 +177,44 @@ function isAdminStatsPath(pathname: string): boolean {
     return pathname === '/admin/stats' || pathname.startsWith('/admin/stats/');
 }
 
-function getRateLimitRules(request: NextRequest): RateLimitRule[] {
-    const { pathname, searchParams } = request.nextUrl;
-
+/** The limit on an API path, or null for a path with none. */
+function getRateLimitRule(pathname: string): RateLimitRule | null {
     if (pathname === '/api/players/search') {
         // The search box waits only 150 ms after a keystroke, so typing at an ordinary pace can
         // send a search for nearly every letter: 30 a minute ran out within a few names (#309).
-        return [{ bucket: 'players-search', limit: 90, windowMs: 60_000 }];
+        return { bucket: 'players-search', limit: 90, windowMs: 60_000 };
     }
 
     if (pathname.startsWith('/api/players/')) {
-        if (searchParams.get('refresh') === '1') {
-            return [
-                { bucket: 'players-refresh-minute', limit: 10, windowMs: 60_000 },
-                { bucket: 'players-refresh-hour', limit: 100, windowMs: 60 * 60_000 },
-            ];
-        }
-
-        if (searchParams.get('part') === 'active' && searchParams.get('verify') === '1') {
-            return [{ bucket: 'players-active-verify', limit: 45, windowMs: 60_000 }];
-        }
-
-        return [{ bucket: 'players-read', limit: 60, windowMs: 60_000 }];
+        return { bucket: 'players-read', limit: 60, windowMs: 60_000 };
     }
 
     if (pathname === '/api/leaderboard') {
-        return [{ bucket: 'leaderboard', limit: 60, windowMs: 60_000 }];
+        return { bucket: 'leaderboard', limit: 60, windowMs: 60_000 };
     }
 
     if (pathname === '/api/active-sessions') {
-        return [{ bucket: 'active-sessions', limit: 60, windowMs: 60_000 }];
+        return { bucket: 'active-sessions', limit: 60, windowMs: 60_000 };
     }
 
     if (pathname === '/api/status') {
-        return [{ bucket: 'status', limit: 120, windowMs: 60_000 }];
+        return { bucket: 'status', limit: 120, windowMs: 60_000 };
     }
 
     // Reserved before any /api/gos10k route exists. More generous than the default below:
     // this is read-only SQLite over a frozen file, not a Bungie-backed endpoint.
     if (pathname.startsWith('/api/gos10k/')) {
-        return [{ bucket: 'gos10k-api', limit: 120, windowMs: 60_000 }];
+        return { bucket: 'gos10k-api', limit: 120, windowMs: 60_000 };
     }
 
     // Every other API route shares one allowance, so a new route is limited without being
     // listed here. The pages in the matcher have no rule here. The admin page's limit on failed
     // logins is applied earlier, in refuseAdminStats.
     if (pathname.startsWith('/api/') && !UNLIMITED_API_PATHS.has(pathname)) {
-        return [{ bucket: 'api-default', limit: 60, windowMs: 60_000 }];
+        return { bucket: 'api-default', limit: 60, windowMs: 60_000 };
     }
 
-    return [];
+    return null;
 }
 
 export function middleware(request: NextRequest) {
@@ -239,7 +225,7 @@ export function middleware(request: NextRequest) {
         if (refusal) return refusal;
     }
 
-    const rateLimit = applyRateLimit(request, getRateLimitRules(request));
+    const rateLimit = applyRateLimit(request);
     if (rateLimit) return rateLimit;
 
     const response = NextResponse.next();

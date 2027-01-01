@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { archiveCacheControl } from '@/lib/http/cache';
+import { visitorAddress } from '@/lib/http/visitor-address';
 
 interface RateLimitEntry {
     count: number;
@@ -23,7 +24,7 @@ const UNLIMITED_API_PATHS: ReadonlySet<string> = new Set([
     '/api/raids',
 ]);
 
-/** Failed logins to the admin page. Once an address is over the limit, the page refuses it whatever it sends. */
+/** Failed logins to the admin page. Once a visitor is over the limit, the page refuses it whatever it sends. */
 const ADMIN_LOGIN_FAILURES: RateLimitRule = { bucket: 'admin-login-failures', limit: 10, windowMs: 15 * 60_000 };
 
 /** Counts are kept per web worker. */
@@ -116,7 +117,7 @@ function pruneExpiredBuckets(now: number) {
     lastPruneAt = now;
 }
 
-/** One address's count under one rule. A new one is stored only once something is counted. */
+/** One visitor's count under one rule. A new one is stored only once something is counted. */
 interface Bucket {
     key: string;
     rule: RateLimitRule;
@@ -126,7 +127,7 @@ interface Bucket {
 function getBucket(rule: RateLimitRule, ip: string, now: number): Bucket {
     pruneExpiredBuckets(now);
 
-    const key = `${rule.bucket}:${ip}`;
+    const key = `${rule.bucket}:${visitorAddress(ip)}`;
     const existing = rateLimitStore.get(key);
     const entry = existing && existing.resetAt > now
         ? existing

@@ -27,6 +27,13 @@ describe('an IPv6 address', () => {
         expect(visitorAddress(address)).toBe(counted);
     });
 
+    it.each([
+        ['::ffff:0:203.0.113.7', '0:0:0:0::/64'],
+        ['1::ffff:203.0.113.7', '1:0:0:0::/64'],
+    ])('%s, which only resembles an IPv4 address written as IPv6, counts as %s', (address, counted) => {
+        expect(visitorAddress(address)).toBe(counted);
+    });
+
     it('in another /64 counts apart', () => {
         expect(visitorAddress('2001:db8:1:3::1')).toBe('2001:db8:1:3::/64');
     });
@@ -47,13 +54,6 @@ describe('an IPv4 address', () => {
         ['::ffff:0.0.0.1', '0.0.0.1'],
         ['::ffff:10.0.255.0', '10.0.255.0'],
     ])('%s counts as %s', (address, counted) => {
-        expect(visitorAddress(address)).toBe(counted);
-    });
-
-    it.each([
-        ['::ffff:0:203.0.113.7', '0:0:0:0::/64'],
-        ['1::ffff:203.0.113.7', '1:0:0:0::/64'],
-    ])('is not what %s is: that counts by its /64', (address, counted) => {
         expect(visitorAddress(address)).toBe(counted);
     });
 });

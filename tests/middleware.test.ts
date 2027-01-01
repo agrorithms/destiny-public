@@ -275,8 +275,6 @@ describe('the routes with no limit', () => {
 describe('the routes with a rule of their own', () => {
     it.each([
         ['/api/players/3/1', 60],
-        ['/api/players/3/1?part=active&verify=1', 45],
-        ['/api/players/3/1?refresh=1', 10],
         ['/api/leaderboard', 60],
         ['/api/active-sessions', 60],
         ['/api/status', 120],
@@ -290,15 +288,10 @@ describe('the routes with a rule of their own', () => {
         expect(status(address, path)).toBe(200);
     });
 
-    it('a player refresh also stops at 100 an hour', () => {
+    it('every read of a player spends the same allowance, whatever its query says', () => {
         const address = newAddress();
-        for (let minute = 0; minute < 10; minute++) {
-            expect(refused(10, address, '/api/players/3/1?refresh=1')).toBe(0);
-            vi.advanceTimersByTime(60_000);
-        }
-        expect(status(address, '/api/players/3/1?refresh=1')).toBe(429);
-
-        vi.advanceTimersByTime(50 * 60_000);
-        expect(status(address, '/api/players/3/1?refresh=1')).toBe(200);
+        const reads = ['/api/players/3/1', '/api/players/3/1?refresh=1', '/api/players/3/1?part=active&verify=1'];
+        for (const path of reads) expect(refused(20, address, path)).toBe(0);
+        for (const path of reads) expect(status(address, path)).toBe(429);
     });
 });

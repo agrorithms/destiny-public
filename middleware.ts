@@ -181,7 +181,7 @@ function isAdminStatsPath(pathname: string): boolean {
 }
 
 function getRateLimitRules(request: NextRequest): RateLimitRule[] {
-    const { pathname, searchParams } = request.nextUrl;
+    const { pathname } = request.nextUrl;
 
     if (pathname === '/api/players/search') {
         // The search box waits only 150 ms after a keystroke, so typing at an ordinary pace can
@@ -190,17 +190,6 @@ function getRateLimitRules(request: NextRequest): RateLimitRule[] {
     }
 
     if (pathname.startsWith('/api/players/')) {
-        if (searchParams.get('refresh') === '1') {
-            return [
-                { bucket: 'players-refresh-minute', limit: 10, windowMs: 60_000 },
-                { bucket: 'players-refresh-hour', limit: 100, windowMs: 60 * 60_000 },
-            ];
-        }
-
-        if (searchParams.get('part') === 'active' && searchParams.get('verify') === '1') {
-            return [{ bucket: 'players-active-verify', limit: 45, windowMs: 60_000 }];
-        }
-
         return [{ bucket: 'players-read', limit: 60, windowMs: 60_000 }];
     }
 
